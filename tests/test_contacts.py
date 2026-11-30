@@ -414,6 +414,7 @@ def test_enrich_command_errors_are_friendly(
     assert (
         enrich_cli.main(["--archive", str(res.archive.parent), "--no-phonebook"], ui=ui3) == 3
     )  # no source given
+    assert "chat order was refreshed" in ui3.said[-1]
 
 
 # --------------------------------------------------------------------------------- @lid people
