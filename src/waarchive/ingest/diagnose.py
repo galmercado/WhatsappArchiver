@@ -9,14 +9,18 @@ from __future__ import annotations
 
 import argparse
 import faulthandler
+import platform
 import re
+import shutil
 import sqlite3
 import sys
+import threading
 import time
 import zlib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import cryptography
 from cryptography.exceptions import InvalidTag
 
 from ..logsafe import configure_logging
@@ -61,6 +65,61 @@ def describe_header(data: bytes, say: Callable[[str], None]) -> tuple[bytes, int
     return iv, payload
 
 
+def _meminfo_available() -> str:
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return human_bytes(int(line.split()[1]) * 1024)
+    except (OSError, ValueError, IndexError):
+        pass
+    return "unknown"
+
+
+def describe_environment(tmp: Path, say: Callable[[str], None]) -> None:
+    free = shutil.disk_usage(tmp).free
+    say(
+        f"Computer: {platform.machine()}, Python {platform.python_version()}, zlib {zlib.ZLIB_RUNTIME_VERSION}, "
+        f"cryptography {cryptography.__version__}"
+    )
+    say(
+        f"Temporary folder: {tmp.parent} ({human_bytes(free)} free); free memory: {_meminfo_available()}"
+    )
+
+
+class Heartbeat:
+    """Prints a status line every few seconds so 'slow' can be told apart from 'frozen'."""
+
+    def __init__(self, dest: Path, say: Callable[[str], None], every: float = 5.0) -> None:
+        self.dest, self.say, self.every = dest, say, every
+        self.done = self.total = 0
+        self._t0 = time.monotonic()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def update(self, done: int, total: int) -> None:
+        self.done, self.total = done, total
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.every):
+            try:
+                out = self.dest.stat().st_size
+            except OSError:
+                out = 0
+            pct = self.done * 100 // self.total if self.total else 0
+            self.say(
+                f"      ... {time.monotonic() - self._t0:.0f}s: read {human_bytes(self.done)} of {human_bytes(self.total)} ({pct}%), "
+                f"decrypted {human_bytes(out)} so far; free memory {_meminfo_available()}"
+            )
+
+    def __enter__(self) -> Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=2)
+
+
 def try_variant(
     src: Path,
     dest: Path,
@@ -70,6 +129,7 @@ def try_variant(
     trailer: int,
     say: Callable[[str], None],
     watchdog_s: int,
+    heartbeat_s: float = 5.0,
 ) -> bool:
     size = src.stat().st_size
     end = size - trailer
@@ -84,7 +144,8 @@ def try_variant(
         watchdog_s, repeat=True, file=sys.stderr
     )  # prints the stuck line, keeps running
     try:
-        _stream_decrypt(src, dest, aes_key, iv, tag, payload, end, 32 * 1024**3)
+        with Heartbeat(dest, say, every=heartbeat_s) as beat:
+            _stream_decrypt(src, dest, aes_key, iv, tag, payload, end, 32 * 1024**3, beat.update)
         _stage(
             say,
             f"layout with {trailer}-byte trailer: DECRYPTED, authenticated and valid SQLite ({time.monotonic() - t0:.1f}s)",
@@ -128,6 +189,7 @@ def analyze(
     tmp: Path,
     say: Callable[[str], None],
     watchdog_s: int = DEFAULT_WATCHDOG_S,
+    heartbeat_s: float = 5.0,
 ) -> bool:
     m = re.search(r"\.crypt(14|15)$", src.name)
     say(f"\n== {re.sub(r'^pulled_', '', src.name)}  ({human_bytes(src.stat().st_size)})")
@@ -144,7 +206,7 @@ def analyze(
         aes = derive_crypt15_key(root) if kind == 15 else bytes(root)
         for trailer in (16, 32):
             out = tmp / f"diag_{src.stem}_{i}_{trailer}.db"
-            if try_variant(src, out, aes, iv, payload, trailer, say, watchdog_s):
+            if try_variant(src, out, aes, iv, payload, trailer, say, watchdog_s, heartbeat_s):
                 describe_sqlite(out, say)
                 out.unlink(missing_ok=True)
                 return True
@@ -183,6 +245,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--package", default="com.whatsapp")
     p.add_argument("--adb-path", type=Path)
     p.add_argument(
+        "--heartbeat",
+        type=float,
+        default=5.0,
+        help="seconds between status lines while a step runs",
+    )
+    p.add_argument(
         "--watchdog",
         type=int,
         default=DEFAULT_WATCHDOG_S,
@@ -219,7 +287,8 @@ def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
                 files = _pull_backups(adb, serial, args.package, tmp, ui.say)
             if not files:
                 return 3
-            results = [analyze(f, keys, tmp, ui.say, args.watchdog) for f in files]
+            describe_environment(tmp, ui.say)
+            results = [analyze(f, keys, tmp, ui.say, args.watchdog, args.heartbeat) for f in files]
             ok = all(results)
     finally:
         for k in keys:

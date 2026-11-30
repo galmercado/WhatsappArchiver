@@ -124,3 +124,34 @@ def test_stack_after_option_exists() -> None:
     from waarchive.ingest import cli
 
     assert "--stack-after" in cli.build_parser().format_help()
+
+
+def test_report_starts_with_the_environment_and_shows_live_status_while_a_step_runs(
+    mock: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    real = diagnose._stream_decrypt
+
+    def slow(*a, **k):  # type: ignore[no-untyped-def]
+        time.sleep(0.35)
+        return real(*a, **k)
+
+    monkeypatch.setattr(diagnose, "_stream_decrypt", slow)
+    ui = ScriptedUI(secrets=[KEY])
+    assert (
+        diagnose.main(
+            ["--file", str(mock["wa_crypt"]), "--heartbeat", "0.1", "--watchdog", "30"], ui=ui
+        )
+        == 0
+    )
+    out = text(ui)
+    assert (
+        "Computer:" in out
+        and "zlib " in out
+        and "Temporary folder:" in out
+        and "free memory" in out
+    )
+    assert (
+        "... " in out and "decrypted" in out and "so far" in out
+    )  # status lines while the step was running

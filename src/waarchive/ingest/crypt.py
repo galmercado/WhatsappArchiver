@@ -31,6 +31,7 @@ from ..secure_fs import open_private
 SQLITE_MAGIC = b"SQLite format 3\x00"
 HEX_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _CHUNK = 1 << 20
+_INFLATE_SLICE = 1 << 16
 DEFAULT_MAX_OUTPUT = 32 * 1024**3
 MAX_HEADER = 255
 
@@ -160,15 +161,19 @@ def _stream_decrypt(
                 # cheap early reject of wrong keys/layouts: zlib stream header check
                 if len(data) < 2 or ((data[0] << 8) | data[1]) % 31 != 0 or data[0] & 0x0F != 8:
                     raise DecryptError("bad key or layout")
-            buf = data
-            while buf:
-                plain = zd.decompress(buf, _CHUNK)
+            # Feed zlib in small slices instead of using max_length/unconsumed_tail: no re-feeding loop that could
+            # spin, and a hard bound on memory (64 KiB of input expands to at most ~64 MiB).
+            for off in range(0, len(data), _INFLATE_SLICE):
+                if (
+                    zd.eof
+                ):  # anything after the end of the compressed stream is not part of the database
+                    break
+                plain = zd.decompress(data[off : off + _INFLATE_SLICE])
                 if plain:
                     written += len(plain)
                     if written > max_out:
                         raise DecryptError("output exceeds size limit")
                     out.write(plain)
-                buf = zd.unconsumed_tail
         dec.finalize()  # raises InvalidTag when authentication fails
         if not zd.eof:
             raise DecryptError("truncated payload")
