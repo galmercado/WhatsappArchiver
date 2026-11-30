@@ -97,6 +97,26 @@ def show_authenticator_setup(
     say(f"\n      {secret}\n")
 
 
+def reset_login(
+    auth_dir: Path, confirm: Callable[[str], str] = input, say: Callable[[str], None] = print
+) -> bool:
+    """Delete the saved login (password + authenticator key) so a new one is created. The archive is untouched."""
+    if not auth_dir.exists():
+        say("There is no saved login yet; a new one will be created now.")
+        return True
+    say(
+        "This removes ONLY the login (password + authenticator key). Your archive and vault passphrase are not touched."
+    )
+    if confirm("Type RESET to continue: ").strip() != "RESET":
+        say("Nothing changed.")
+        return False
+    shutil.rmtree(auth_dir)
+    say(
+        "Login removed. Remember to delete the old 'WhatsApp Archive' entry in your authenticator app."
+    )
+    return True
+
+
 def ensure_web(root: Path, run: Callable[..., object] = subprocess.run) -> Path:
     """Return web/dist, building the interface once if needed (requires Node.js)."""
     dist = root / "web" / "dist"
@@ -155,6 +175,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument(
+        "--reset-login",
+        action="store_true",
+        help="forgot the login password or lost the authenticator code: set up a new login",
+    )
     args = ap.parse_args(argv)
 
     archive = ROOT / "demo-archive" if args.demo else args.archive
@@ -172,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    if args.reset_login and not reset_login(AUTH_DIR):
+        return 0
     password_hash, totp_secret = ensure_auth(AUTH_DIR)
     dist = ensure_web(ROOT)
 

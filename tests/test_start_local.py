@@ -177,3 +177,40 @@ def test_rendered_qr_decodes_back_to_the_setup_uri(style: str) -> None:
             rows.append([0 if line[i : i + 2] == "##" else 255 for i in range(0, len(line), 2)])
     img = np.kron(np.array(rows, dtype=np.uint8), np.ones((8, 8), dtype=np.uint8))
     assert [r.text for r in zxingcpp.read_barcodes(img)] == [uri]
+
+
+def test_reset_login_removes_only_the_login_after_confirmation(tmp_path: Path) -> None:
+    auth = tmp_path / "auth"
+    auth.mkdir()
+    (auth / "password_hash").write_text("x")
+    (auth / "totp_secret").write_text("y")
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "archive.db").write_bytes(b"precious")
+    out: list[str] = []
+    assert (
+        start_local.reset_login(auth, lambda _p: "no", out.append) is False
+        and (auth / "totp_secret").exists()
+    )
+    assert (
+        start_local.reset_login(auth, lambda _p: "RESET", out.append) is True and not auth.exists()
+    )
+    assert (archive / "archive.db").read_bytes() == b"precious"
+    assert any("archive and vault passphrase are not touched" in line for line in out)
+    assert (
+        start_local.reset_login(auth, lambda _p: pytest.fail("nothing to confirm"), out.append)
+        is True
+    )  # already gone
+
+
+def test_reset_flag_is_offered() -> None:
+    import subprocess
+    import sys
+
+    r = subprocess.run(
+        [sys.executable, "-I", str(Path(start_local.__file__)), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "--reset-login" in r.stdout

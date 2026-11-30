@@ -233,6 +233,9 @@ Use **⋮ → Lock vault** when done, then **Ctrl+C**.
 | `decryption failed: wrong key, corrupt file or unsupported format` | Re-check the 64 digits (no spaces/typos). If it is still wrong, the backup format may differ from what the tool expects: copy the error text and send it to me (do **not** send the backup file or the key). |
 | `Port 8000 is already in use` | Add `--port 8001` to `python start_local.py`. |
 | Sign-in says "Invalid credentials" | Use the **current** code (it changes every 30 s); check the computer's clock is correct; wait 30 s between tries (too many tries make it wait longer). |
+| I can't sign in to the app at all / forgot the login password / lost the authenticator | Run `python start_local.py --reset-login`, type `RESET`, then set up a new login (new password + scan the new QR). This removes **only** the login: your archive and vault passphrase are untouched. Also delete the old entry in your authenticator app. |
+| "Too many attempts. Try again in N s" | The app locks you out for a growing number of seconds after repeated wrong tries. Wait that long (don't keep trying), then enter the **current** code once. |
+| "Your session has ended" | You were signed out (15 minutes idle, or you pressed Lock vault, or the program was restarted). Just sign in again with the password + a **fresh** code (a code works only once). |
 | "Unlock" says it did not unlock | That is the **vault passphrase** from Step 6, not the login password. |
 | Chats still show numbers instead of names | Run `python enrich_contacts.py --archive archive ...` (Step 6b). If it says the phone did not share the address book, use the `.vcf` export. A name only appears when the number in your address book matches the WhatsApp number. |
 | `Nothing to add: no contact source was readable` | The phone was not found or refused; add `--vcf FILE` or `--avatars FOLDER`, or fix the USB connection first. |
