@@ -83,8 +83,15 @@ def show_authenticator_setup(
     try:
         m = qr.matrix(uri)
         say(qr.render_ansi(m) if qr.ansi_ok() else qr.render_plain(m))
-    except (ImportError, UnicodeEncodeError):
-        say("(QR code could not be drawn in this terminal)")
+    except ImportError:
+        say(
+            "(No QR code: the 'qrcode' package is not installed in this Python environment. To get one, finish this setup,"
+        )
+        say(
+            " then run  pip install -e .  followed by  python start_local.py --reset-login.  Or just use the key below.)"
+        )
+    except UnicodeEncodeError:
+        say("(This terminal cannot display the QR code. Use the key below.)")
     svg = auth_dir / "authenticator-qr.svg"
     try:
         qr.write_svg(uri, svg)

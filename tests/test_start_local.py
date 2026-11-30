@@ -214,3 +214,25 @@ def test_reset_flag_is_offered() -> None:
         check=False,
     )
     assert "--reset-login" in r.stdout
+
+
+def test_missing_qr_library_gives_a_helpful_message_and_still_shows_the_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from waarchive import qr
+
+    def boom(_data: str) -> list[list[bool]]:
+        raise ImportError("No module named 'qrcode'")
+
+    monkeypatch.setattr(qr, "matrix", boom)
+    monkeypatch.setattr(
+        qr, "write_svg", lambda *_a, **_k: (_ for _ in ()).throw(ImportError("qrcode"))
+    )
+    out: list[str] = []
+    start_local.show_authenticator_setup(tmp_path, "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", out.append)
+    text = "\n".join(out)
+    assert (
+        "pip install -e ." in text
+        and "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP" in text
+        and "could not be drawn" not in text
+    )
