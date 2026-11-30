@@ -247,6 +247,31 @@ def sample_vcf() -> str:
     )
 
 
+BLANK_NOTICE_IDS = {41, 50, 51}
+BLANK_ONLY_CHAT = 10
+
+
+def add_blank_notices(msgstore: Path) -> None:
+    """Real databases hold many chats whose only 'messages' are blank WhatsApp system notices (security code
+    changed, encryption notices...). Adds one such chat, plus a blank notice that is the NEWEST item of chat 1."""
+    c = sqlite3.connect(msgstore)
+    c.execute(
+        "INSERT INTO jid VALUES(10, '15550100555@s.whatsapp.net', '15550100555', 's.whatsapp.net')"
+    )
+    c.execute("INSERT INTO chat VALUES(10, 10, NULL, 0, 0)")
+    rows = [
+        (41, 1, 0, "N41", 1, 0, 1_700_002_000_000),
+        (50, 10, 0, "N50", 10, 0, 1_700_002_100_000),
+        (51, 10, 0, "N51", 10, 0, 1_700_002_200_000),
+    ]
+    c.executemany("INSERT INTO message VALUES(?,?,?,?,?,?,?,7,NULL)", rows)
+    c.executemany(
+        "INSERT INTO message_system VALUES(?, 99)", [(41,), (50,), (51,)]
+    )  # unknown action type -> kind 'other'
+    c.commit()
+    c.close()
+
+
 def build_wa_db(path: Path) -> None:
     path.unlink(missing_ok=True)
     conn = sqlite3.connect(path)

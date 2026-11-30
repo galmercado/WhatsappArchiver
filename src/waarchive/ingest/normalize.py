@@ -25,6 +25,7 @@ from ..media_vault import (
     unsafe_reason,
     validate_rel_path,
 )
+from ..visibility import REFRESH_LAST_MESSAGE_TS_SQL
 from .archive import DBConnection
 
 log = logging.getLogger(__name__)
@@ -558,11 +559,7 @@ class Normalizer:
 
     def _finish(self) -> None:
         d = self.dst
-        d.execute(
-            "UPDATE chat SET last_message_ts = (SELECT MAX(ts) FROM message WHERE chat_id = chat.id)"
-            " WHERE last_message_ts IS NULL OR last_message_ts = 0"
-            " OR EXISTS (SELECT 1 FROM message WHERE chat_id = chat.id)"
-        )
+        d.execute(REFRESH_LAST_MESSAGE_TS_SQL)  # ordering ignores blank notices
         d.execute("INSERT INTO message_fts(message_fts) VALUES('rebuild')")
         d.execute("INSERT INTO message_fts(message_fts) VALUES('optimize')")
         d.execute("INSERT OR REPLACE INTO meta VALUES('source_schema', ?)", (self.stats.schema,))

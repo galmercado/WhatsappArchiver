@@ -103,7 +103,12 @@ def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
             say=ui.say,
         )
         if not index.size:
-            ui.say("Nothing to add: no contact source was readable.")
+            enrich_archive(
+                db, vault, index
+            )  # still refreshes the chat ordering (ignores blank notices)
+            ui.say(
+                "No contact source was readable, so no names or pictures were added. The chat order was refreshed."
+            )
             return 3
         stats = enrich_archive(
             db,

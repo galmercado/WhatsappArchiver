@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from ..visibility import GROUP_CHATS_SQL, ONE_TO_ONE_NAMING_SQL, REFRESH_LAST_MESSAGE_TS_SQL
 from .adb import ADBRunner, validate_serial
 
 if TYPE_CHECKING:
@@ -277,14 +278,9 @@ def read_photo(runner: ADBRunner, serial: str, contact_id: int) -> bytes | None:
 
 
 def chat_naming(db: DBConnection) -> tuple[int, int, int]:
-    """(one-to-one chats, of those with a contact name, group chats)."""
-    one, named = db.execute(
-        "SELECT COUNT(*), COALESCE(SUM(ct.display_name IS NOT NULL), 0) FROM chat c "
-        "JOIN contact ct ON ct.jid = c.jid WHERE ct.is_group = 0"
-    ).fetchone()
-    groups = db.execute(
-        "SELECT COUNT(*) FROM chat c JOIN contact ct ON ct.jid = c.jid WHERE ct.is_group = 1"
-    ).fetchone()[0]
+    """(one-to-one chats, of those with a contact name, group chats): only chats that show real messages."""
+    one, named = db.execute(ONE_TO_ONE_NAMING_SQL).fetchone()
+    groups = db.execute(GROUP_CHATS_SQL).fetchone()[0]
     return int(one), int(named), int(groups)
 
 
@@ -380,6 +376,9 @@ def enrich_archive(
                     stats.photos += 1
         if progress and (i % 10 == 0 or i == len(rows)):
             progress("Matching contacts", i, len(rows))
+    db.execute(
+        REFRESH_LAST_MESSAGE_TS_SQL
+    )  # also repairs the ordering of archives made before blank notices were ignored
     db.commit()
     return stats
 

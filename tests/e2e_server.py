@@ -66,6 +66,7 @@ def add_big_chat(msgstore: Path) -> None:
 def build_archive(tmp: Path) -> Path:
     paths = gen.generate_all(tmp / "mock")
     add_photo(paths)
+    gen.add_blank_notices(paths["msgstore_plain"])
     add_big_chat(paths["msgstore_plain"])
     out = tmp / "archive"
     out.mkdir(mode=0o700)

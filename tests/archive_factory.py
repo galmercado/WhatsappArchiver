@@ -17,6 +17,7 @@ PASSPHRASE = "correct horse battery staple"
 
 def make_archive(tmp: Path) -> Path:
     paths = gen.generate_all(tmp / "mock")
+    gen.add_blank_notices(paths["msgstore_plain"])
     out = tmp / "archive"
     out.mkdir(mode=0o700)
     params = KdfParams.fresh(**FAST_KDF)

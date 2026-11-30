@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from ..ingest.archive import DBConnection
+from ..visibility import CHAT_HAS_VISIBLE_MESSAGE_SQL, LAST_VISIBLE_MESSAGE_SQL, VISIBLE_MESSAGE_SQL
 from .models import (
     ChatDetail,
     ChatOut,
@@ -84,10 +85,7 @@ def _chat_cols(conn: DBConnection) -> str:
 
 def _chat_out(conn: DBConnection, row: tuple[Any, ...]) -> ChatOut:
     cid, jid, subject, last_ts, archived, dn, phone, grp, avatar_mime, contact_rowid = row
-    last = conn.execute(
-        "SELECT text, type, from_me, ts FROM message WHERE chat_id=? ORDER BY ts DESC, id DESC LIMIT 1",
-        (cid,),
-    ).fetchone()
+    last = conn.execute(LAST_VISIBLE_MESSAGE_SQL, (cid,)).fetchone()
     return ChatOut(
         id=cid,
         jid=jid,
@@ -111,7 +109,7 @@ def _chat_out(conn: DBConnection, row: tuple[Any, ...]) -> ChatOut:
 def list_chats(
     conn: DBConnection, *, q: str | None, cursor: str | None, limit: int, archived: bool
 ) -> ChatsPage:
-    where = ["c.archived = ?"]
+    where = ["c.archived = ?", CHAT_HAS_VISIBLE_MESSAGE_SQL]
     args: list[Any] = [int(archived)]
     q = re.sub(r"[\x00-\x1f\x7f]", "", q or "").strip()[:100]  # control chars/NUL never reach SQL
     if q:
@@ -244,17 +242,28 @@ def list_messages(
         raise BadQueryError("use only one of before/after/around")
     older = (
         _MSG_SQL
-        + "WHERE m.chat_id = ? AND (m.ts < ? OR (m.ts = ? AND m.id < ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?"
+        + "WHERE m.chat_id = ? AND "
+        + VISIBLE_MESSAGE_SQL
+        + " AND (m.ts < ? OR (m.ts = ? AND m.id < ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?"
     )
     older_incl = (
         _MSG_SQL
-        + "WHERE m.chat_id = ? AND (m.ts < ? OR (m.ts = ? AND m.id <= ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?"
+        + "WHERE m.chat_id = ? AND "
+        + VISIBLE_MESSAGE_SQL
+        + " AND (m.ts < ? OR (m.ts = ? AND m.id <= ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?"
     )
     newer = (
         _MSG_SQL
-        + "WHERE m.chat_id = ? AND (m.ts > ? OR (m.ts = ? AND m.id > ?)) ORDER BY m.ts ASC, m.id ASC LIMIT ?"
+        + "WHERE m.chat_id = ? AND "
+        + VISIBLE_MESSAGE_SQL
+        + " AND (m.ts > ? OR (m.ts = ? AND m.id > ?)) ORDER BY m.ts ASC, m.id ASC LIMIT ?"
     )
-    latest = _MSG_SQL + "WHERE m.chat_id = ? ORDER BY m.ts DESC, m.id DESC LIMIT ?"
+    latest = (
+        _MSG_SQL
+        + "WHERE m.chat_id = ? AND "
+        + VISIBLE_MESSAGE_SQL
+        + " ORDER BY m.ts DESC, m.id DESC LIMIT ?"
+    )
 
     if around is not None:
         t = conn.execute(

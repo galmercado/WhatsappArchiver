@@ -138,12 +138,14 @@ function BubbleImpl({ m, prev, isGroup, terms, flash, onOpenMedia, onJump, now }
   const chip = newDay ? <DateChip ts={m.ts} now={now} /> : null;
 
   if (m.type === "system") {
+    const notice = systemText(m);
+    if (!notice) return chip; // a blank WhatsApp notice: nothing to show
     return (
       <div data-msg-id={m.id}>
         {chip}
         <div className="my-2 flex justify-center px-4">
           <span className="max-w-[85%] rounded-lg bg-[color:var(--system-bg)] px-3 py-1.5 text-center text-[12.5px] text-[color:var(--system-text)] shadow-[var(--shadow-bubble)]">
-            {systemText(m)}
+            {notice}
           </span>
         </div>
       </div>

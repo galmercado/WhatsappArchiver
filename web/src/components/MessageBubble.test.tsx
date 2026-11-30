@@ -181,3 +181,12 @@ describe("media", () => {
     expect(container.querySelector(".msg-flash")).not.toBeNull();
   });
 });
+
+describe("blank WhatsApp notices", () => {
+  it("draw nothing, but known group events still show", () => {
+    const { container } = show(msg({ id: 90, type: "system", system_kind: "other", text: null, sender_name: null }));
+    expect(container.querySelector("[data-msg-id='90'] span")).toBeNull(); // no empty pill
+    show(msg({ id: 91, type: "system", system_kind: "added", system_target_name: "Carol", sender_name: "Alice", text: null }));
+    expect(screen.getByText("Alice added Carol")).toBeInTheDocument();
+  });
+});
