@@ -44,6 +44,31 @@ def validate_rel_path(rel: str) -> str:
     return str(p)
 
 
+def unsafe_reason(rel: str) -> str:  # noqa: PLR0911 - one return per category
+    """Why validate_rel_path would refuse *rel* (a category, never the path itself)."""
+    if not rel:
+        return "empty path"
+    if len(rel) > 1024:
+        return "path too long"
+    if "\x00" in rel:
+        return "NUL byte"
+    if "\\" in rel:
+        return "backslash"
+    if rel.startswith("/"):
+        return "absolute path"
+    parts = rel.split("/")
+    if ".." in parts:
+        return "'..' part"
+    if "" in parts:
+        return "empty part (double or trailing slash)"
+    return "other"
+
+
+def path_shape(rel: str, limit: int = 90) -> str:
+    """Letters become 'a', digits '9': shows the structure of a path without revealing any file name."""
+    return "".join("a" if ch.isalpha() else "9" if ch.isdigit() else ch for ch in rel)[:limit]
+
+
 def safe_join(root: Path, rel: str) -> Path:
     """Resolve *rel* under *root*; refuse traversal, absolute paths and symlinks."""
     clean = validate_rel_path(rel)

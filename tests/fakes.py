@@ -20,8 +20,10 @@ class FakeADBRunner:
         su_hangs: bool = False,
         phonebook: str | None = None,
         photos: dict[int, bytes] | None = None,
+        contacts_table: str | None = None,
     ) -> None:
         self.phonebook, self.photos = phonebook, dict(photos or {})
+        self.contacts_table = contacts_table
         self.devices = [(SERIAL, "device")] if devices is None else devices
         self.rooted, self.fs, self.su_hangs = rooted, dict(fs or {}), su_hangs
         self.log: list[list[str]] = []
@@ -48,6 +50,12 @@ class FakeADBRunner:
                 if self.rooted:
                     return RunResult(0, b"uid=0(root) gid=0(root)\n")
                 return RunResult(127, b"", b"/system/bin/sh: su: inaccessible or not found")
+            if cmd and cmd[0].startswith(
+                "content query --uri content://com.android.contacts/contacts "
+            ):
+                if self.contacts_table is None:
+                    return RunResult(255, b"", b"Permission Denial")
+                return RunResult(0, self.contacts_table.encode())
             if cmd and cmd[0].startswith(
                 "content query --uri content://com.android.contacts/data/phones"
             ):

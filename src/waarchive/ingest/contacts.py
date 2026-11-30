@@ -276,6 +276,73 @@ def read_photo(runner: ADBRunner, serial: str, contact_id: int) -> bytes | None:
     return None
 
 
+def chat_naming(db: DBConnection) -> tuple[int, int, int]:
+    """(one-to-one chats, of those with a contact name, group chats)."""
+    one, named = db.execute(
+        "SELECT COUNT(*), COALESCE(SUM(ct.display_name IS NOT NULL), 0) FROM chat c "
+        "JOIN contact ct ON ct.jid = c.jid WHERE ct.is_group = 0"
+    ).fetchone()
+    groups = db.execute(
+        "SELECT COUNT(*) FROM chat c JOIN contact ct ON ct.jid = c.jid WHERE ct.is_group = 1"
+    ).fetchone()[0]
+    return int(one), int(named), int(groups)
+
+
+_PHOTO_ROW = re.compile(r"^Row: \d+ _id=(\d+), photo_id=(.*), photo_uri=(.*)$")
+
+
+def diagnose_photos(
+    runner: ADBRunner, serial: str, say: Callable[[str], None], sample: int = 5
+) -> None:
+    """Explain why contact pictures could (not) be read: counts and byte-level facts only, never names or images."""
+    validate_serial(serial)
+    res = runner.run(
+        [
+            "-s",
+            serial,
+            "shell",
+            f"content query --uri {_CONTACTS}/contacts --projection _id:photo_id:photo_uri",
+        ],
+        timeout=180.0,
+    )
+    text = res.stdout.decode("utf-8", "replace")
+    if res.returncode != 0:
+        say(
+            f"The phone refused the contacts query (exit code {res.returncode}): {text.splitlines()[:1] or res.stderr.decode('utf-8', 'replace')[:100]}"
+        )
+        return
+    rows = [m for ln in text.splitlines() if (m := _PHOTO_ROW.match(ln.strip()))]
+    has = [
+        int(m.group(1))
+        for m in rows
+        if m.group(2).strip() not in ("", "NULL") or m.group(3).strip() not in ("", "NULL")
+    ]
+    say(
+        f"Address book: {len(rows)} contacts, {len(has)} of them have a saved photo according to the phone."
+    )
+    if not has:
+        say(
+            "Nothing to copy: none of your contacts has a photo saved on the phone (WhatsApp pictures are not stored there)."
+        )
+        return
+    for cid in has[:sample]:
+        for kind in ("display_photo", "photo"):
+            r = runner.run(
+                ["-s", serial, "exec-out", f"content read --uri {_CONTACTS}/contacts/{cid}/{kind}"],
+                timeout=30.0,
+            )
+            mime = sniff_image(r.stdout)
+            head = r.stdout[:6].hex() if mime is None else ""
+            msg = (
+                r.stdout.decode("utf-8", "replace").strip().splitlines()[:1]
+                if mime is None and r.stdout[:1].isascii()
+                else ""
+            )
+            say(
+                f"  contact {cid} {kind}: exit={r.returncode}, {len(r.stdout)} bytes, {mime or 'not an image (first bytes ' + head + ')'}{' ' + str(msg)[:110] if msg else ''}"
+            )
+
+
 # ------------------------------------------------------------------------- enrich the archive
 def enrich_archive(
     db: DBConnection,
@@ -360,7 +427,20 @@ def collect_phonebook(
 
 
 __all__ = [
-    "EnrichStats", "PhonebookEntry", "PhonebookError", "PhonebookIndex", "avatar_rel", "collect_phonebook",
-    "digits", "enrich_archive", "load_avatar_dir", "load_vcf", "parse_vcf", "read_phonebook", "read_photo",
+    "EnrichStats",
+    "PhonebookEntry",
+    "PhonebookError",
+    "PhonebookIndex",
+    "avatar_rel",
+    "chat_naming",
+    "collect_phonebook",
+    "diagnose_photos",
+    "digits",
+    "enrich_archive",
+    "load_avatar_dir",
+    "load_vcf",
+    "parse_vcf",
+    "read_phonebook",
+    "read_photo",
     "sniff_image",
 ]  # fmt: skip

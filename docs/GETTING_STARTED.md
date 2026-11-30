@@ -187,6 +187,17 @@ A `.vcf` export includes contact photos too.
 **Your own pictures:** put images in a folder, named by the phone number with country code (no `+`), for example
 `972501234567.jpg`, `15551234567.png`, then add `--avatars /path/to/folder` to either command above.
 
+**No pictures showed up?** Check whether your phone lets the computer read contact photos at all (no archive or passphrase needed):
+
+```bash
+python enrich_contacts.py --diagnose-photos --adb-path "<path to adb>"
+```
+It prints how many of your contacts have a photo saved on the phone, and what the phone returns when asked for a few of them
+(byte counts and error messages only, never images or names). Send me that output if it says photos exist but none were copied.
+
+**How many chats show a name?** Run the copy command again and choose **[1] Check what is inside it**: it prints how many one-to-one
+chats show a contact name, and how many people only appear as anonymous WhatsApp ids (newer WhatsApp hides some numbers).
+
 **Honest limits:** these are the pictures *you saved on your contacts*, not the profile pictures people set in
 WhatsApp (those are private to the WhatsApp app). Group icons are not available either; groups keep the default group icon.
 Numbers that are not in your address book stay as numbers.

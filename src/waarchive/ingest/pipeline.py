@@ -13,7 +13,7 @@ from ..keys import KdfParams, derive_master, subkey, write_params
 from ..media_vault import MediaVault
 from ..secure_fs import secure_tempdir, zeroize
 from .archive import DatabaseProvider
-from .contacts import PhonebookEntry, PhonebookIndex, collect_phonebook, enrich_archive
+from .contacts import PhonebookEntry, PhonebookIndex, chat_naming, collect_phonebook, enrich_archive
 from .crypt import (
     SQLITE_MAGIC,
     DecryptError,
@@ -218,9 +218,31 @@ class Pipeline:
             stats = self._build_archive(
                 passphrase, msgstore_plain, wa_plain, media_root, archive_path, phonebook
             )
+            self.ui.say(
+                "Securely deleting the temporary decrypted copies (can take a minute for large chats)..."
+            )
         return IngestResult(stats, rooted, archive_path)
 
     # ------------------------------------------------------------- device paths
+    def _report_media(self, stats: IngestStats) -> None:
+        if (
+            not self.cfg.bundle
+            and stats.media_stored + stats.media_missing + stats.media_unsafe == 0
+        ):
+            return
+        parts = [f"Media: {stats.media_stored:,} stored"]
+        if stats.media_missing:
+            parts.append(f"{stats.media_missing:,} not on the phone (deleted, or never downloaded)")
+        if stats.media_unsafe:
+            why = ", ".join(
+                f"{n:,}x {r}"
+                for r, n in sorted(stats.unsafe_reasons.items(), key=lambda kv: -kv[1])
+            )
+            parts.append(f"{stats.media_unsafe:,} skipped for unusual file paths ({why})")
+        self.ui.say("; ".join(parts) + ".")
+        for reason, shapes in stats.unsafe_shapes.items():
+            self.ui.say(f"  path shape for '{reason}': " + "  |  ".join(shapes))
+
     def _adb(self) -> ADBClient:
         if self.adb is None:
             raise UsageError("ADB is not available in offline bundle mode")
@@ -361,6 +383,7 @@ class Pipeline:
                     ),
                 ).run()
                 self.ui.progress_end()
+                self._report_media(stats)
                 if phonebook is not None and phonebook[0].size:
                     done = enrich_archive(
                         dst,
@@ -375,6 +398,10 @@ class Pipeline:
                         f"Contacts: added {done.named} names and {done.photos} pictures "
                         f"({done.unmatched} of {done.contacts} numbers were not in your address book)."
                     )
+                one, named, groups = chat_naming(dst)
+                self.ui.say(
+                    f"Chats: {one:,} one-to-one ({named:,} show a contact name) and {groups:,} groups."
+                )
             finally:
                 src.close()
                 if wa_conn:

@@ -16,7 +16,7 @@ from ..secure_fs import zeroize
 from .adb import ADBError, SubprocessADBRunner
 from .archive import SQLCipherProvider, WrongKeyError
 from .cli import PASSPHRASE_ENV
-from .contacts import collect_phonebook, enrich_archive
+from .contacts import collect_phonebook, diagnose_photos, enrich_archive
 from .device import ADBClient, DeviceError
 from .ui import UI, TerminalUI
 
@@ -41,8 +41,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--no-phonebook", action="store_true", help="do not read the phone's address book"
     )
+    p.add_argument(
+        "--diagnose-photos",
+        action="store_true",
+        help="only report whether the phone lets us read contact photos",
+    )
     p.add_argument("--verbose", action="store_true")
     return p
+
+
+def _diagnose_photos(args: argparse.Namespace, ui: UI) -> int:
+    try:
+        phone = ADBClient(SubprocessADBRunner(str(args.adb_path) if args.adb_path else None))
+        device = phone.require_device(args.serial).serial
+    except (ADBError, DeviceError) as exc:
+        ui.say(f"Phone not available: {exc}")
+        return 3
+    diagnose_photos(phone.runner, device, ui.say)
+    return 0
 
 
 def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
@@ -50,6 +66,8 @@ def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
     configure_logging(args.verbose)
     log = logging.getLogger("waarchive")
     ui = ui or TerminalUI()
+    if args.diagnose_photos:
+        return _diagnose_photos(args, ui)
     arch: Path = args.archive
     if not (arch / "archive.db").is_file() or not (arch / "archive.kdf.json").is_file():
         ui.say(f"No archive found in '{arch}'. Run extract_and_ingest.py first.")

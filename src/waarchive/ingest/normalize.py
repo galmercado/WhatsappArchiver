@@ -13,11 +13,18 @@ import logging
 import re
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
-from ..media_vault import MediaPathError, MediaVault, safe_join, validate_rel_path
+from ..media_vault import (
+    MediaPathError,
+    MediaVault,
+    path_shape,
+    safe_join,
+    unsafe_reason,
+    validate_rel_path,
+)
 from .archive import DBConnection
 
 log = logging.getLogger(__name__)
@@ -51,6 +58,9 @@ class IngestStats:
     contacts: int = 0
     media_stored: int = 0
     media_missing: int = 0
+    media_unsafe: int = 0
+    unsafe_reasons: dict[str, int] = field(default_factory=dict)
+    unsafe_shapes: dict[str, list[str]] = field(default_factory=dict)
     names_added: int = 0
     pictures_added: int = 0
 
@@ -261,8 +271,13 @@ class Normalizer:
             try:
                 clean = validate_rel_path(cand)
                 path = safe_join(self.media_root, clean)
-            except MediaPathError:
-                log.warning("skipped media with unsafe path (message %s)", message_id)
+            except MediaPathError as exc:
+                reason = unsafe_reason(cand) if str(exc) == "invalid media path" else str(exc)
+                self.stats.media_unsafe += 1
+                self.stats.unsafe_reasons[reason] = self.stats.unsafe_reasons.get(reason, 0) + 1
+                shapes = self.stats.unsafe_shapes.setdefault(reason, [])
+                if len(shapes) < 3 and (shape := path_shape(cand)) not in shapes:
+                    shapes.append(shape)
                 continue
             if path.is_file():
                 self.vault.store(clean, path)

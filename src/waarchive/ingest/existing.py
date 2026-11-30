@@ -10,6 +10,7 @@ from pathlib import Path
 from ..keys import KeyError_, derive_master, read_params, subkey
 from ..secure_fs import zeroize
 from .archive import DBConnection, SQLCipherProvider, WrongKeyError
+from .contacts import chat_naming
 from .progress import dir_size, human_bytes
 from .ui import UI
 
@@ -25,13 +26,24 @@ class ArchiveSummary:
     named: int
     pictures: int
     size_bytes: int
+    one_to_one: int = 0
+    one_to_one_named: int = 0
+    groups: int = 0
+    anonymous_ids: int = 0
 
     def lines(self, where: Path) -> list[str]:
         return [
             f"Archive '{where}' opens correctly ({human_bytes(self.size_bytes)} on disk):",
             f"  {self.chats:,} chats, {self.messages:,} messages, {self.media:,} photos/videos/voice notes/documents",
             f"  {self.contacts:,} contacts: {self.named:,} with names, {self.pictures:,} with pictures",
-        ]
+            f"  chats: {self.one_to_one:,} one-to-one ({self.one_to_one_named:,} show a contact name), {self.groups:,} groups",
+        ] + (
+            [
+                f"  {self.anonymous_ids:,} people appear only as anonymous WhatsApp ids (@lid), so no number or name is known"
+            ]
+            if self.anonymous_ids
+            else []
+        )
 
 
 def exists(out: Path) -> bool:
@@ -66,6 +78,7 @@ def summarize(arch: Path, passphrase: bytes | bytearray) -> ArchiveSummary:
         def one(sql: str) -> int:
             return int(db.execute(sql).fetchone()[0])
 
+        naming = chat_naming(db)
         has_pics = any(
             r[1] == "avatar_mime" for r in db.execute("PRAGMA table_info(contact)").fetchall()
         )
@@ -81,6 +94,10 @@ def summarize(arch: Path, passphrase: bytes | bytearray) -> ArchiveSummary:
             if has_pics
             else 0,
             size_bytes=dir_size(arch),
+            one_to_one=naming[0],
+            one_to_one_named=naming[1],
+            groups=naming[2],
+            anonymous_ids=one("SELECT COUNT(*) FROM contact WHERE jid LIKE '%@lid'"),
         )
     finally:
         db.close()

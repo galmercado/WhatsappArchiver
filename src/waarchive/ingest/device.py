@@ -108,6 +108,10 @@ class ADBClient:
             ln.strip() for ln in res.stdout.decode("utf-8", "replace").splitlines() if ln.strip()
         ]
 
+    @property
+    def runner(self) -> ADBRunner:
+        return self._r
+
     def read_phonebook(self, serial: str) -> list[PhonebookEntry]:
         return read_phonebook(self._r, serial)
 
