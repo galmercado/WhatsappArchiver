@@ -104,6 +104,61 @@ def show_authenticator_setup(
     say(f"\n      {secret}\n")
 
 
+REQUIRED_MODULES = (
+    "qrcode",
+    "pyotp",
+    "argon2",
+    "cryptography",
+    "pydantic",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "sqlcipher3",
+)
+
+
+def missing_modules() -> list[str]:
+    import importlib.util  # noqa: PLC0415
+
+    return [m for m in REQUIRED_MODULES if importlib.util.find_spec(m) is None]
+
+
+def ensure_dependencies(
+    ask: Callable[[str], str] = input,
+    say: Callable[[str], None] = print,
+    run: Callable[..., object] = subprocess.run,
+) -> bool:
+    """After `git pull` new libraries may be needed. Offer to install them (pip install -e .) instead of failing."""
+    missing = missing_modules()
+    if not missing:
+        return True
+    say(f"This update needs libraries that are not installed yet: {', '.join(missing)}.")
+    if ask("Install them now? (this runs: pip install -e .)  [Y/n] ").strip().lower() in (
+        "n",
+        "no",
+    ):
+        say("Skipped. Run  pip install -e .  yourself, then start again.")
+        return False
+    try:
+        run([sys.executable, "-m", "pip", "install", "-e", str(ROOT)], check=True)
+    except (subprocess.CalledProcessError, OSError):
+        say(
+            "The installation failed. Run  pip install -e .  in this folder and read its error message."
+        )
+        return False
+    import importlib  # noqa: PLC0415
+
+    importlib.invalidate_caches()
+    still = missing_modules()
+    if still:
+        say(
+            f"Still missing after installing: {', '.join(still)}. Please run  pip install -e .  manually."
+        )
+        return False
+    say("Libraries installed.\n")
+    return True
+
+
 def reset_login(
     auth_dir: Path, confirm: Callable[[str], str] = input, say: Callable[[str], None] = print
 ) -> bool:
@@ -204,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    if not ensure_dependencies():
+        return 2
     if args.reset_login and not reset_login(AUTH_DIR):
         return 0
     password_hash, totp_secret = ensure_auth(AUTH_DIR)

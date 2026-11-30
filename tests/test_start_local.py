@@ -236,3 +236,60 @@ def test_missing_qr_library_gives_a_helpful_message_and_still_shows_the_key(
         and "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP" in text
         and "could not be drawn" not in text
     )
+
+
+def test_missing_libraries_are_detected_and_installed_on_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    missing = ["qrcode"]
+    monkeypatch.setattr(start_local, "missing_modules", lambda: list(missing))
+    out: list[str] = []
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_k: object) -> None:
+        calls.append(cmd)
+        missing.clear()  # the install "worked"
+
+    assert start_local.ensure_dependencies(lambda _p: "", out.append, fake_run) is True
+    assert calls and calls[0][1:5] == ["-m", "pip", "install", "-e"] and "qrcode" in out[0]
+    assert (
+        start_local.ensure_dependencies(
+            lambda _p: pytest.fail("nothing missing: must not ask"), out.append, fake_run
+        )
+        is True
+    )
+
+
+def test_declined_or_failed_install_stops_with_instructions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    monkeypatch.setattr(start_local, "missing_modules", lambda: ["qrcode"])
+    out: list[str] = []
+    assert (
+        start_local.ensure_dependencies(
+            lambda _p: "n", out.append, lambda *_a, **_k: pytest.fail("declined")
+        )
+        is False
+    )
+    assert "pip install -e ." in out[-1]
+
+    def failing(*_a: object, **_k: object) -> None:
+        raise subprocess.CalledProcessError(1, "pip")
+
+    assert (
+        start_local.ensure_dependencies(lambda _p: "y", out.append, failing) is False
+        and "failed" in out[-1]
+    )
+    monkeypatch.setattr(
+        start_local, "missing_modules", lambda: ["qrcode"]
+    )  # install "succeeds" but nothing changed
+    assert (
+        start_local.ensure_dependencies(lambda _p: "y", out.append, lambda *_a, **_k: None) is False
+        and "Still missing" in out[-1]
+    )
+
+
+def test_every_runtime_dependency_the_launcher_checks_is_importable_here() -> None:
+    assert start_local.missing_modules() == []
