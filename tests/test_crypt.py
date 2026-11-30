@@ -125,3 +125,14 @@ def test_key_file_candidates() -> None:
 def test_crypt15_derivation_deterministic_and_distinct() -> None:
     a = crypt.derive_crypt15_key(gen.ROOT_KEY)
     assert a == crypt.derive_crypt15_key(gen.ROOT_KEY) and a != gen.ROOT_KEY and len(a) == 32
+
+
+def test_both_trailer_layouts_decrypt_whichever_is_tried_first(
+    tmp_path: Path, plain: bytes
+) -> None:
+    """Real backups carry 16 bytes after the GCM tag; the reader must cope with that and with tag-only files."""
+    for md5 in (False, True):
+        src = _write(tmp_path, "m.db.crypt15", gen.encrypt_backup(plain, 15, md5_trailer=md5))
+        out = tmp_path / f"o{md5}.db"
+        decrypt_backup(src, out, [bytearray(gen.ROOT_KEY)])
+        assert out.read_bytes() == plain

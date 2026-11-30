@@ -164,21 +164,31 @@ def try_variant(
     return False
 
 
+NEEDED = ("message", "chat", "jid", "message_media", "wa_contacts")
+
+
 def describe_sqlite(path: Path, say: Callable[[str], None]) -> None:
-    """Table names and row counts only."""
+    """Table names and row counts only (tables with data are listed; empty ones are just counted)."""
     try:
         con = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
         tables = [
             r[0]
             for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
         ]
-        shown = []
-        for t in tables[:60]:
+        counts: dict[str, int] = {}
+        for t in tables:
             if re.fullmatch(r"[A-Za-z0-9_]+", t):
-                n = con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]  # noqa: S608  # nosec B608 - validated identifier
-                shown.append(f"{t}={n}")
+                counts[t] = con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]  # noqa: S608  # nosec B608 - validated identifier
         con.close()
-        _stage(say, f"database has {len(tables)} tables: " + ", ".join(shown))
+        filled = {t: n for t, n in counts.items() if n}
+        _stage(
+            say,
+            f"database has {len(tables)} tables, {len(filled)} with data, {len(counts) - len(filled)} empty",
+        )
+        key = ", ".join(f"{t}={counts[t]}" if t in counts else f"{t}=MISSING" for t in NEEDED)
+        _stage(say, f"tables the importer uses: {key}")
+        biggest = sorted(filled.items(), key=lambda kv: -kv[1])[:25]
+        _stage(say, "largest tables: " + ", ".join(f"{t}={n}" for t, n in biggest))
     except sqlite3.Error as exc:
         _stage(say, f"decrypted file is not a readable SQLite database ({type(exc).__name__})")
 
@@ -204,7 +214,7 @@ def analyze(
     iv, payload = parsed
     for i, root in enumerate(keys, 1):
         aes = derive_crypt15_key(root) if kind == 15 else bytes(root)
-        for trailer in (16, 32):
+        for trailer in (32, 16):
             out = tmp / f"diag_{src.stem}_{i}_{trailer}.db"
             if try_variant(src, out, aes, iv, payload, trailer, say, watchdog_s, heartbeat_s):
                 describe_sqlite(out, say)

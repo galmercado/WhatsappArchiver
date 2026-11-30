@@ -58,6 +58,7 @@ MODERN_MESSAGES: list[tuple[int, int, int, int | None, int, int, int, str | None
     (21, 2, 0, 2, 0, 1_700_001_060_000, 0, "group hi from bob"),
     (22, 2, 1, None, 5, 1_700_001_120_000, 0, "group hi from me"),
     (23, 2, 0, None, 0, 1_700_001_180_000, 7, None),
+    (30, 3, 0, 2, 0, 1_700_001_240_000, 0, "note kept in the archived chat"),
 ]
 
 

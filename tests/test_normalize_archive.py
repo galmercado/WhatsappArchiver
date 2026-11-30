@@ -173,3 +173,23 @@ def test_kdf_and_subkeys() -> None:
         derive_master(b"short", p)
     with pytest.raises(KeyError_):
         KdfParams.from_json('{"v":1,"salt":"AAAA","t":1,"m":8,"p":1}')
+
+
+def test_chats_without_messages_are_not_imported(tmp_path: Path) -> None:
+    """Real databases hold a chat row for every known contact (15,000 here); only conversations belong in the archive."""
+    paths = gen.generate_all(tmp_path / "m")
+    c = sqlite3.connect(paths["msgstore_plain"])
+    c.execute(
+        "INSERT INTO jid VALUES(8, '15550100777@s.whatsapp.net', '15550100777', 's.whatsapp.net')"
+    )
+    c.executemany(
+        "INSERT INTO chat VALUES(?,8,NULL,0,0)", [(100 + i,) for i in range(500)]
+    )  # 500 empty placeholder chats
+    c.commit()
+    c.close()
+    dst = SQLCipherProvider().create(tmp_path / "a.db", KEY)
+    stats = Normalizer(open_source_ro(paths["msgstore_plain"]), dst).run()
+    assert stats.chats == 3 and dst.execute("SELECT COUNT(*) FROM chat").fetchone()[0] == 3
+    assert (
+        dst.execute("SELECT COUNT(*) FROM contact WHERE jid LIKE '%0777@%'").fetchone()[0] == 0
+    )  # no contact rows for them either

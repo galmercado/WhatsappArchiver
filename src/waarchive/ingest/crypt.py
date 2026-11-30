@@ -205,7 +205,7 @@ def decrypt_backup(
     iv, payload = parse_header(head)
     for root in root_keys:
         aes_key = derive_crypt15_key(root) if kind == 15 else bytes(root)
-        for trailer in (16, 32):  # tag only, or tag + md5
+        for trailer in (32, 16):  # tag + 16 trailing bytes (seen in real backups), or tag only
             end = size - trailer
             if end <= payload:
                 continue

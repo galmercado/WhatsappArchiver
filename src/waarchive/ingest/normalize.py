@@ -341,6 +341,11 @@ class Normalizer:
                     jid_of[lid_id] = jid_of[phone_id]
 
         chat_jid: dict[int, str] = {}
+        # WhatsApp keeps a chat row for every known contact/group; only chats with messages are real conversations
+        with_messages = {
+            _int(r[0])
+            for r in src.execute("SELECT DISTINCT chat_row_id FROM message")  # nosec B608
+        }
         for r in _select(
             src, "chat",
             {"id": ["_id"], "jid": ["jid_row_id"], "subject": ["subject"],
@@ -348,7 +353,7 @@ class Normalizer:
         ):  # fmt: skip
             cid, jr = _int(r["id"]), _int(r["jid"])
             jid = jid_of.get(jr) if jr is not None else None
-            if cid is None or not jid:
+            if cid is None or not jid or cid not in with_messages:
                 continue
             subject = _clean(r["subject"], 256)
             self._ensure_contact(jid, subject)

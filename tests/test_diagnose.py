@@ -29,21 +29,28 @@ def test_good_backups_report_each_stage_and_database_shape(mock: dict[str, Path]
         "header OK: IV found (16 bytes)" in out
         and "DECRYPTED, authenticated and valid SQLite" in out
     )
-    assert "wa_contacts=3" in out and "message=21" in out  # table names and counts only
+    assert (
+        "wa_contacts=3" in out and f"message={len(gen.MODERN_MESSAGES)}" in out
+    )  # table names and counts only
     assert "layout with 16-byte trailer: DECRYPTED" in out
 
 
-def test_md5_trailer_layout_is_found_and_the_other_layout_is_reported_as_failing(
+def test_real_world_layout_is_tried_first_and_tag_only_files_still_work(
     tmp_path: Path, mock: dict[str, Path]
 ) -> None:
+    # real backups: tag + 16 trailing bytes -> found on the first try, the other layout is never needed
     f = tmp_path / "msgstore.db.crypt15"
     f.write_bytes(gen.encrypt_backup(mock["msgstore_plain"].read_bytes(), 15, md5_trailer=True))
     code, ui = run([f])
     out = text(ui)
+    assert code == 0 and "32-byte trailer: DECRYPTED" in out and "16-byte trailer" not in out
+    # tag-only files: the first layout fails authentication, the second succeeds
+    code2, ui2 = run([mock["msgstore_crypt"]])
+    out2 = text(ui2)
     assert (
-        code == 0
-        and "16-byte trailer: no (authentication failed" in out
-        and "32-byte trailer: DECRYPTED" in out
+        code2 == 0
+        and "32-byte trailer: no (authentication failed" in out2
+        and "16-byte trailer: DECRYPTED" in out2
     )
 
 
