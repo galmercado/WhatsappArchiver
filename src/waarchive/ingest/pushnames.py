@@ -67,6 +67,11 @@ def _sql_count_nonempty(table: str, col: str) -> str:
     return head + " IS NOT NULL AND " + _ident(col) + " != ''"
 
 
+def _sql_instr(table: str, col: str) -> str:
+    head = "SELECT COUNT(*) FROM " + _ident(table) + " WHERE instr(CAST(" + _ident(col)  # noqa: S608  # nosec B608
+    return head + " AS BLOB), ?) > 0"
+
+
 def _tables(conn: sqlite3.Connection) -> list[str]:
     return [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
 
@@ -226,13 +231,7 @@ def find_text(conn: sqlite3.Connection, label: str, needle: str) -> list[str]:
         for col in _cols(conn, table):
             if not _IDENT.fullmatch(col):
                 continue
-            sql = (
-                "SELECT COUNT(*) FROM "
-                + _ident(table)
-                + " WHERE instr(CAST("
-                + _ident(col)
-                + " AS BLOB), ?) > 0"
-            )  # nosec B608
+            sql = _sql_instr(table, col)
             try:
                 n = conn.execute(sql, (raw,)).fetchone()[0]
             except sqlite3.Error:
