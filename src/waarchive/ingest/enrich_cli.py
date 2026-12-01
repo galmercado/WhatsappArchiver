@@ -28,7 +28,13 @@ from .crypt import DecryptError, decrypt_backup, parse_hex_key
 from .device import ADBClient, DeviceError
 from .diagnose import _pull_backups
 from .normalize import open_source_ro
-from .pushnames import describe_candidates, describe_id_tables, find_push_names, load_jid_map
+from .pushnames import (
+    describe_candidates,
+    describe_id_tables,
+    find_push_names,
+    load_jid_map,
+    lookup_number,
+)
 from .ui import UI, TerminalUI
 
 
@@ -62,6 +68,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="read the names people chose for themselves (the ~Name next to unsaved numbers) from the phone's "
         "backup files; asks for your 64-digit key and copies only two small files",
+    )
+    p.add_argument(
+        "--lookup",
+        metavar="NUMBER",
+        help="with --push-names: also trace one phone number (with country code) through the backup",
     )
     p.add_argument("--package", default="com.whatsapp")
     p.add_argument("--verbose", action="store_true")
@@ -102,6 +113,9 @@ def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], 
                     return {}, [*notes, "The message backup could not be read."]
                 src, wa = conns["msgstore"], conns.get("wa")
                 found = find_push_names(src, wa, load_jid_map(src))
+                if args.lookup:
+                    notes.append(f"Trace of {args.lookup}:")
+                    notes += lookup_number(src, args.lookup)
                 notes.append("Tables that can link anonymous ids to phone numbers:")
                 notes += describe_id_tables(src) or ["  (none)"]
                 if found.names:

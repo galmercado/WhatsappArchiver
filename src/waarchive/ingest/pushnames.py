@@ -172,3 +172,41 @@ def describe_id_tables(conn: sqlite3.Connection) -> list[str]:
                 continue
             out.append(f"  {table}({', '.join(_cols(conn, table))}) rows={n}")
     return out
+
+
+def lookup_number(src: sqlite3.Connection, digits: str) -> list[str]:
+    """Trace one phone number through the id tables: which ids it has, how they link, and which names exist."""
+    digits = re.sub(r"\D", "", digits)
+    out: list[str] = []
+    tables = _tables(src)
+    if len(digits) < 7 or "jid" not in tables:
+        return ["Give the number with its country code, e.g. 972501234567."]
+    jid_of = {}
+    for rid, raw in src.execute(
+        "SELECT _id, raw_string FROM jid WHERE raw_string LIKE ?", (digits + "@%",)
+    ):
+        jid_of[rid] = raw
+    out.append(f"  ids with this number: {sorted(jid_of.values()) or 'none'}")
+    linked = set(jid_of)
+    if "jid_map" in tables:
+        for _ in range(2):
+            for lid_id, pn_id in src.execute(
+                "SELECT lid_row_id, jid_row_id FROM jid_map"
+            ).fetchall():
+                if lid_id in linked or pn_id in linked:
+                    linked |= {lid_id, pn_id}
+    names = {}
+    for rid in linked:
+        raw = src.execute("SELECT raw_string FROM jid WHERE _id = ?", (rid,)).fetchone()
+        names[rid] = raw[0] if raw else None
+    out.append(f"  linked ids (via jid_map): {sorted(v or '?' for v in names.values())}")
+    if "lid_display_name" in tables:
+        for rid in linked:
+            row = src.execute(
+                "SELECT display_name, username FROM lid_display_name WHERE lid_row_id = ?", (rid,)
+            ).fetchone()
+            if row:
+                out.append(f"  name for {names[rid]}: display_name={row[0]!r} username={row[1]!r}")
+    if not any(line.startswith("  name for") for line in out):
+        out.append("  no name stored for any of these ids")
+    return out

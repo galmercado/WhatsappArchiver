@@ -93,3 +93,21 @@ def test_describe_id_tables_lists_shapes_not_values() -> None:
         "CREATE TABLE jid_map(lid_row_id INTEGER, jid_row_id INTEGER); INSERT INTO jid_map VALUES (1,2);CREATE TABLE other(a);"
     )
     assert P.describe_id_tables(src) == ["  jid_map(lid_row_id, jid_row_id) rows=1"]
+
+
+def test_lookup_number_follows_the_lid_link_and_rejects_short_input() -> None:
+    src = _mem()
+    src.executescript(
+        """
+        CREATE TABLE jid(_id INTEGER PRIMARY KEY, raw_string TEXT);
+        CREATE TABLE jid_map(lid_row_id INTEGER, jid_row_id INTEGER);
+        CREATE TABLE lid_display_name(lid_row_id INTEGER, display_name TEXT, username TEXT);
+        INSERT INTO jid VALUES (1,'999@lid'),(2,'972500000001@s.whatsapp.net');
+        INSERT INTO jid_map VALUES (1,2);
+        INSERT INTO lid_display_name VALUES (1,'Eve',NULL);
+        """
+    )
+    text = "\n".join(P.lookup_number(src, "+972 500000001"))
+    assert "999@lid" in text and "display_name='Eve'" in text
+    assert "no name stored" in "\n".join(P.lookup_number(src, "972500000099"))
+    assert "country code" in P.lookup_number(src, "12")[0]
