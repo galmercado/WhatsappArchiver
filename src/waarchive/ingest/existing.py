@@ -32,6 +32,7 @@ class ArchiveSummary:
     groups: int = 0
     anonymous_ids: int = 0
     hidden_chats: int = 0
+    push_names: int = 0
 
     def lines(self, where: Path) -> list[str]:
         out = [
@@ -40,6 +41,10 @@ class ArchiveSummary:
             f"  {self.contacts:,} contacts: {self.named:,} with names, {self.pictures:,} with pictures",
             f"  chats shown: {self.one_to_one:,} one-to-one ({self.one_to_one_named:,} show a contact name), {self.groups:,} groups",
         ]
+        if self.push_names:
+            out.append(
+                f"  {self.push_names:,} unsaved contacts show the name they chose for themselves"
+            )
         if self.hidden_chats:
             out.append(
                 f"  {self.hidden_chats:,} more chats hold only blank WhatsApp system notices and are hidden"
@@ -87,6 +92,9 @@ def summarize(arch: Path, passphrase: bytes | bytearray) -> ArchiveSummary:
         has_pics = any(
             r[1] == "avatar_mime" for r in db.execute("PRAGMA table_info(contact)").fetchall()
         )
+        has_push = any(
+            r[1] == "push_name" for r in db.execute("PRAGMA table_info(contact)").fetchall()
+        )
         return ArchiveSummary(
             chats=one("SELECT COUNT(*) FROM chat"),
             messages=one("SELECT COUNT(*) FROM message"),
@@ -102,6 +110,9 @@ def summarize(arch: Path, passphrase: bytes | bytearray) -> ArchiveSummary:
             one_to_one=naming[0],
             one_to_one_named=naming[1],
             groups=naming[2],
+            push_names=one("SELECT COUNT(*) FROM contact WHERE push_name IS NOT NULL")
+            if has_push
+            else 0,
             anonymous_ids=one("SELECT COUNT(*) FROM contact WHERE jid LIKE '%@lid'"),
             hidden_chats=one(HIDDEN_CHATS_SQL),
         )

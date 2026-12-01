@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from waarchive.ingest import pushnames as P
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [
+        ("  Dana " + chr(0x202E), "Dana"),
+        (b"Bob", "Bob"),
+        ("", None),
+        (None, None),
+        ("NULL", None),
+        ("+1 555 010", None),
+        ("x" * 200, None),
+    ],
+)
+def test_clean_push_name(raw: object, clean: str | None) -> None:
+    assert P.clean_push_name(raw) == clean
+
+
+def _mem() -> sqlite3.Connection:
+    return sqlite3.connect(":memory:")
+
+
+def test_wa_contacts_wa_name_and_group_exclusion() -> None:
+    wa, src = _mem(), _mem()
+    wa.execute("CREATE TABLE wa_contacts(jid TEXT, wa_name TEXT)")
+    wa.executemany(
+        "INSERT INTO wa_contacts VALUES(?,?)",
+        [("1@s.whatsapp.net", "Dana"), ("2@g.us", "Group"), ("3@s.whatsapp.net", None)],
+    )
+    found = P.find_push_names(src, wa, {})
+    assert found.names == {"1@s.whatsapp.net": "Dana"}
+    assert found.sources == {"wa_contacts.wa_name": 1}
+    assert len(found) == 1
+
+
+def test_lid_names_resolve_through_jid_map_and_first_source_wins() -> None:
+    src = _mem()
+    src.executescript(
+        """
+        CREATE TABLE jid(_id INTEGER PRIMARY KEY, raw_string TEXT);
+        CREATE TABLE jid_map(lid_row_id INTEGER, jid_row_id INTEGER);
+        CREATE TABLE lid_display_name(lid_row_id INTEGER, display_name TEXT);
+        INSERT INTO jid VALUES (1,'999@lid'),(2,'15550100109@s.whatsapp.net');
+        INSERT INTO jid_map VALUES (1,2);
+        INSERT INTO lid_display_name VALUES (1,'Eve'),(2,'Other');
+        """
+    )
+    jid_of = P.load_jid_map(src)
+    assert jid_of[1] == "15550100109@s.whatsapp.net"
+    found = P.find_push_names(src, None, jid_of)
+    assert found.names["15550100109@s.whatsapp.net"] == "Eve"  # not overridden by the second row
+    assert found.sources == {"lid_display_name.display_name": 1}
+
+
+def test_display_name_is_ignored_in_saved_contact_tables_and_text_links_work() -> None:
+    src = _mem()
+    src.executescript(
+        """
+        CREATE TABLE contacts(jid TEXT, display_name TEXT);
+        INSERT INTO contacts VALUES ('1@s.whatsapp.net','Saved');
+        CREATE TABLE profile_names(user_jid TEXT, push_name TEXT);
+        INSERT INTO profile_names VALUES ('2@s.whatsapp.net','Fran');
+        """
+    )
+    assert P.find_push_names(src, None, {}).names == {"2@s.whatsapp.net": "Fran"}
+
+
+def test_load_jid_map_without_jid_table_and_describe_candidates() -> None:
+    src = _mem()
+    assert P.load_jid_map(src) == {}
+    src.executescript(
+        "CREATE TABLE thing(nickname TEXT); INSERT INTO thing VALUES ('a'),(''),(NULL);"
+        "CREATE TABLE empty(nick TEXT);"
+    )
+    assert P.describe_candidates(src, "x") == ["x:thing.nickname=1"]
+
+
+def test_ident_refuses_odd_names() -> None:
+    with pytest.raises(ValueError, match="identifier"):
+        P._ident('a"b')

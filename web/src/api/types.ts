@@ -41,9 +41,11 @@ export interface Message {
   text: string | null;
   sender_id: string | null;
   sender_name: string | null;
+  sender_push_name: string | null;
   color_idx: number | null;
   system_kind: string | null;
   system_target_name: string | null;
+  system_target_push_name: string | null;
   media: MediaInfo | null;
   quoted: Quoted | null;
 }
@@ -69,6 +71,7 @@ export interface Chat {
   is_group: boolean;
   archived: boolean;
   avatar_url: string | null;
+  push_name: string | null;
   last_message_ts: number | null;
   last_message: LastMessage | null;
 }
@@ -79,6 +82,7 @@ export interface ChatsPage {
 export interface Participant {
   jid: string;
   name: string;
+  push_name: string | null;
   color_idx: number;
 }
 export interface ChatDetail extends Chat {

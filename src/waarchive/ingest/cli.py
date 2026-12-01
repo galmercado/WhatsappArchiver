@@ -241,7 +241,7 @@ def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
     ui.say(
         f"Done: {result.stats.chats} chats, {result.stats.messages} messages, "
         f"{result.stats.media_stored} media files, {result.stats.names_added} contact names, "
-        f"{result.stats.pictures_added} pictures. Archive: {final}"
+        f"{result.stats.pictures_added} pictures, {result.stats.push_names} self-chosen names. Archive: {final}"
     )
     return 0
 

@@ -32,9 +32,15 @@ export function DateChip({ ts, now }: { ts: number; now?: number }) {
   );
 }
 
+/** A saved name or number, followed by the name the person chose for themselves ("+1 555 0100 ~Dana"). */
+export function withPush(name: string | null, push: string | null): string | null {
+  if (!push) return name;
+  return name ? `${name} ~${push}` : `~${push}`;
+}
+
 function systemText(m: Message): string {
-  const who = m.system_target_name ?? m.sender_name ?? "Someone";
-  const actor = m.from_me ? "You" : m.sender_name;
+  const who = withPush(m.system_target_name, m.system_target_push_name) ?? withPush(m.sender_name, m.sender_push_name) ?? "Someone";
+  const actor = m.from_me ? "You" : withPush(m.sender_name, m.sender_push_name);
   switch (m.system_kind) {
     case "added": return actor ? `${actor} added ${who}` : `${who} was added`;
     case "removed": return actor ? `${actor} removed ${who}` : `${who} was removed`;
@@ -191,7 +197,8 @@ function BubbleImpl({ m, prev, isGroup, terms, flash, onOpenMedia, onJump, now }
         >
           {showName ? (
             <div className="mb-[1px] truncate px-[2px] text-[12.8px] font-medium leading-[22px]" style={{ color: senderColor(m.color_idx) }} data-testid="sender-name">
-              {m.sender_name ?? m.sender_id}
+              {m.sender_name ?? m.sender_id}{m.sender_push_name ? " " : null}
+              {m.sender_push_name ? <span className="font-normal text-ink2" data-testid="sender-push-name">~{m.sender_push_name}</span> : null}
             </div>
           ) : null}
           <Quote m={m} onJump={onJump} />

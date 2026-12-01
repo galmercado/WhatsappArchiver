@@ -54,7 +54,7 @@ test.describe("reading a conversation", () => {
     await expect(page.getByTestId("chat-title")).toHaveText("Test Group");
     await expect(page.getByTestId("sender-name").first()).toBeVisible();
     await expect(page.getByText("Carol", { exact: false }).first()).toBeVisible();
-    await expect(page.getByText("carol-wa was added")).toBeVisible();
+    await expect(page.getByText("+15550100103 ~carol-wa was added")).toBeVisible();
   });
 
   test("lightbox opens, navigates with the keyboard and closes", async ({ page }) => {

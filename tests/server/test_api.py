@@ -165,7 +165,8 @@ def test_message_shapes(ready: Env) -> None:
     assert (
         sysmsg["type"] == "system"
         and sysmsg["system_kind"] == "added"
-        and sysmsg["system_target_name"] == "carol-wa"
+        and sysmsg["system_target_name"] == "+15550100103"
+        and sysmsg["system_target_push_name"] == "carol-wa"
     )
     grp = {m["id"]: m for m in ready.client.get("/api/chats/2/messages").json()["items"]}
     assert grp[20]["sender_name"] == "Alice Example" and grp[21]["sender_name"] == "Bob Example"

@@ -340,6 +340,22 @@ def diagnose_photos(
 
 
 # ------------------------------------------------------------------------- enrich the archive
+def apply_push_names(db: DBConnection, names: dict[str, str]) -> int:
+    """Store self-chosen names for contacts already in the archive; returns how many contacts were updated."""
+    cols = {r[1] for r in db.execute("PRAGMA table_info(contact)").fetchall()}
+    if "push_name" not in cols:
+        db.execute("ALTER TABLE contact ADD COLUMN push_name TEXT")
+    updated = 0
+    for jid, name in names.items():
+        cur = db.execute(
+            "UPDATE contact SET push_name = ? WHERE jid = ? AND is_group = 0 AND push_name IS NOT ?",
+            (name, jid, name),
+        )
+        updated += max(cur.rowcount, 0)
+    db.commit()
+    return updated
+
+
 def enrich_archive(
     db: DBConnection,
     vault: MediaVault | None,
@@ -352,6 +368,8 @@ def enrich_archive(
     cols = {r[1] for r in db.execute("PRAGMA table_info(contact)").fetchall()}
     if "avatar_mime" not in cols:  # archives made before pictures existed
         db.execute("ALTER TABLE contact ADD COLUMN avatar_mime TEXT")
+    if "push_name" not in cols:  # archives made before push names existed
+        db.execute("ALTER TABLE contact ADD COLUMN push_name TEXT")
     rows = db.execute(
         "SELECT jid, display_name, source, avatar_mime FROM contact WHERE is_group = 0"
     ).fetchall()

@@ -202,6 +202,18 @@ chats show a contact name, and how many people only appear as anonymous WhatsApp
 WhatsApp (those are private to the WhatsApp app). Group icons are not available either; groups keep the default group icon.
 Numbers that are not in your address book stay as numbers.
 
+### Names people chose for themselves (`~Dana`)
+
+For numbers that are not in your address book, WhatsApp shows the name the person picked for themselves, with a `~`. The viewer does the same: next to the number in group messages, and under the name in the chat header. A name you saved always wins and hides it.
+
+These names live in WhatsApp's own backup, not in your address book, so they need your 64-digit key. This copies only the two small backup files (a few seconds), not your photos:
+
+```bash
+python enrich_contacts.py --archive archive --push-names --adb-path "<path to adb>"
+```
+
+It prints which tables it took the names from. If it finds none, it lists where name-like data exists (counts only, no names) so the search can be fixed; your WhatsApp version may simply not store them in the backup.
+
 ## Step 7. Open your real chats
 
 ```bash

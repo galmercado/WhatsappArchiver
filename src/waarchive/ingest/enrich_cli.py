@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sqlite3
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,12 +13,16 @@ from pathlib import Path
 from ..keys import KeyError_, derive_master, read_params, subkey
 from ..logsafe import configure_logging
 from ..media_vault import MediaVault
-from ..secure_fs import zeroize
+from ..secure_fs import secure_tempdir, zeroize
 from .adb import ADBError, SubprocessADBRunner
-from .archive import SQLCipherProvider, WrongKeyError
+from .archive import DBConnection, SQLCipherProvider, WrongKeyError
 from .cli import PASSPHRASE_ENV
-from .contacts import collect_phonebook, diagnose_photos, enrich_archive
+from .contacts import apply_push_names, collect_phonebook, diagnose_photos, enrich_archive
+from .crypt import DecryptError, decrypt_backup, parse_hex_key
 from .device import ADBClient, DeviceError
+from .diagnose import _pull_backups
+from .normalize import open_source_ro
+from .pushnames import describe_candidates, find_push_names, load_jid_map
 from .ui import UI, TerminalUI
 
 
@@ -46,8 +51,71 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="only report whether the phone lets us read contact photos",
     )
+    p.add_argument(
+        "--push-names",
+        action="store_true",
+        help="read the names people chose for themselves (the ~Name next to unsaved numbers) from the phone's "
+        "backup files; asks for your 64-digit key and copies only two small files",
+    )
+    p.add_argument("--package", default="com.whatsapp")
     p.add_argument("--verbose", action="store_true")
     return p
+
+
+def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], list[str]]:
+    """Copy and decrypt the small backups, then look for push names. Returns (names, notes)."""
+    raw = ui.ask_secret("64-digit end-to-end encrypted backup key (input hidden): ")
+    try:
+        keys = [parse_hex_key(raw.decode("utf-8", "replace"))]
+    except DecryptError as exc:
+        return {}, [f"That is not a valid key: {exc}"]
+    finally:
+        zeroize(raw)
+    notes: list[str] = []
+    try:
+        adb = ADBClient(SubprocessADBRunner(str(args.adb_path) if args.adb_path else None))
+        serial = adb.require_device(args.serial).serial
+        with secure_tempdir(prefix="waarchive-push-") as tmp:
+            files = _pull_backups(adb, serial, args.package, tmp, ui.say)
+            conns: dict[str, sqlite3.Connection] = {}
+            try:
+                for f in files:
+                    out = tmp / (f.name + ".db")
+                    try:
+                        decrypt_backup(
+                            f, out, keys, on_progress=lambda d, t: ui.progress("Decrypting", d, t)
+                        )
+                    except DecryptError:
+                        notes.append(f"Could not decrypt {f.name.removeprefix('pulled_')}.")
+                        continue
+                    finally:
+                        ui.progress_end()
+                    kind = "wa" if f.name.startswith("pulled_wa") else "msgstore"
+                    conns[kind] = open_source_ro(out)
+                if "msgstore" not in conns:
+                    return {}, [*notes, "The message backup could not be read."]
+                src, wa = conns["msgstore"], conns.get("wa")
+                found = find_push_names(src, wa, load_jid_map(src))
+                if found.names:
+                    notes.append(
+                        "Sources: " + ", ".join(f"{k} ({v})" for k, v in found.sources.items())
+                    )
+                else:
+                    notes.append(
+                        "No self-chosen names were found. Places that hold name-like data:"
+                    )
+                    notes += describe_candidates(src, "msgstore") or [
+                        "  (none in the messages file)"
+                    ]
+                    if wa is not None:
+                        notes += describe_candidates(wa, "wa") or ["  (none in the contacts file)"]
+                return found.names, notes
+            finally:
+                for c in conns.values():
+                    c.close()
+    finally:
+        for k in keys:
+            zeroize(k)
 
 
 def _diagnose_photos(args: argparse.Namespace, ui: UI) -> int:
@@ -61,7 +129,18 @@ def _diagnose_photos(args: argparse.Namespace, ui: UI) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
+def _store_push_names(args: argparse.Namespace, ui: UI, db: DBConnection) -> int:
+    names, notes = _read_push_names(args, ui)
+    for line in notes:
+        ui.say(line)
+    if not names:
+        return 3
+    n = apply_push_names(db, names)
+    ui.say(f"Done: {n} contacts now show the name they chose for themselves.")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:  # noqa: PLR0911
     args = build_parser().parse_args(argv)
     configure_logging(args.verbose)
     log = logging.getLogger("waarchive")
@@ -87,6 +166,8 @@ def main(argv: Sequence[str] | None = None, *, ui: UI | None = None) -> int:
         db = SQLCipherProvider().open(arch / "archive.db", subkey(master, "db"), read_only=False)
         adb: ADBClient | None = None
         serial: str | None = None
+        if args.push_names:
+            return _store_push_names(args, ui, db)
         if not args.no_phonebook:
             try:
                 adb = ADBClient(SubprocessADBRunner(str(args.adb_path) if args.adb_path else None))

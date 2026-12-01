@@ -27,6 +27,7 @@ from ..media_vault import (
 )
 from ..visibility import REFRESH_LAST_MESSAGE_TS_SQL
 from .archive import DBConnection
+from .pushnames import find_push_names, load_jid_map
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +65,8 @@ class IngestStats:
     unsafe_shapes: dict[str, list[str]] = field(default_factory=dict)
     names_added: int = 0
     pictures_added: int = 0
+    push_names: int = 0
+    push_sources: dict[str, int] = field(default_factory=dict)
 
 
 def open_source_ro(path: Path) -> sqlite3.Connection:
@@ -156,12 +159,18 @@ class Normalizer:
         self.stats = IngestStats()
         self._contacts: dict[str, tuple[str | None, str | None, int]] = {}
         self._known_jids: set[str] = set()
+        self._push: dict[str, str] = {}
         self._basename_index: dict[str, str] | None = None
 
     # ------------------------------------------------------------------ public
     def run(self) -> IngestStats:
         tables = _tables(self.src)
         self._msg_total = self._count(tables)
+        found = find_push_names(
+            self.src, self.wa, load_jid_map(self.src) if "jid" in tables else {}
+        )
+        self._push = found.names
+        self.stats.push_names, self.stats.push_sources = len(found), found.sources
         if {"message", "chat", "jid"} <= tables:
             self.stats.schema = "modern"
             self._load_wa_contacts()
@@ -204,22 +213,17 @@ class Normalizer:
 
     # ----------------------------------------------------------------- contacts
     def _load_wa_contacts(self) -> None:
+        """Saved-contact names (and numbers) from wa.db. Self-chosen push names are collected separately."""
         if self.wa is None or "wa_contacts" not in _tables(self.wa):
             return
         for r in _select(
-            self.wa,
-            "wa_contacts",
-            {"jid": ["jid"], "dn": ["display_name"], "wn": ["wa_name"], "num": ["number"]},
+            self.wa, "wa_contacts", {"jid": ["jid"], "dn": ["display_name"], "num": ["number"]}
         ):
             jid = _clean(r["jid"], 256)
             if not jid or "@" not in jid:
                 continue
-            name = _clean(r["dn"], 256) or _clean(r["wn"], 256)
-            self._contacts[jid] = (
-                name or None,
-                _clean(r["num"], 64),
-                1 if _clean(r["dn"], 256) else 2,
-            )
+            name = _clean(r["dn"], 256)
+            self._contacts[jid] = (name or None, _clean(r["num"], 64), 1 if name else 0)
 
     def _ensure_contact(self, jid: str, subject: str | None = None) -> None:
         if jid in self._known_jids:
@@ -230,13 +234,15 @@ class Normalizer:
             name = subject or name
         phone = None if _is_group(jid) else (number or format_phone(jid))
         self.dst.execute(
-            "INSERT OR IGNORE INTO contact(jid, display_name, phone, is_group, source) VALUES(?,?,?,?,?)",
+            "INSERT OR IGNORE INTO contact(jid, display_name, phone, is_group, source, push_name)"
+            " VALUES(?,?,?,?,?,?)",
             (
                 jid,
                 name,
                 phone,
                 int(_is_group(jid)),
-                {1: "wa.db", 2: "push"}.get(from_wa, "derived"),
+                "wa.db" if from_wa else "derived",
+                None if _is_group(jid) else self._push.get(jid),
             ),
         )
 

@@ -75,16 +75,28 @@ def has_avatars(conn: DBConnection) -> bool:
     return any(r[1] == "avatar_mime" for r in conn.execute("PRAGMA table_info(contact)").fetchall())
 
 
+def has_contact_column(conn: DBConnection, column: str) -> bool:
+    return any(r[1] == column for r in conn.execute("PRAGMA table_info(contact)").fetchall())
+
+
+def _sql(*parts: str) -> str:
+    """Join fixed SQL fragments (module constants and column names chosen in code, never user input)."""
+    return " ".join(parts)
+
+
 def _chat_cols(conn: DBConnection) -> str:
     av = "ct.avatar_mime" if has_avatars(conn) else "NULL"
-    return (
-        "c.id, c.jid, c.subject, c.last_message_ts, c.archived, ct.display_name, ct.phone, ct.is_group, "
-        f"{av}, ct.rowid"
+    push = "ct.push_name" if has_contact_column(conn, "push_name") else "NULL"
+    return _sql(
+        "c.id, c.jid, c.subject, c.last_message_ts, c.archived, ct.display_name, ct.phone, ct.is_group,",
+        av + ",",
+        "ct.rowid,",
+        push,
     )
 
 
 def _chat_out(conn: DBConnection, row: tuple[Any, ...]) -> ChatOut:
-    cid, jid, subject, last_ts, archived, dn, phone, grp, avatar_mime, contact_rowid = row
+    cid, jid, subject, last_ts, archived, dn, phone, grp, avatar_mime, contact_rowid, push = row
     last = conn.execute(LAST_VISIBLE_MESSAGE_SQL, (cid,)).fetchone()
     return ChatOut(
         id=cid,
@@ -94,6 +106,7 @@ def _chat_out(conn: DBConnection, row: tuple[Any, ...]) -> ChatOut:
         is_group=bool(grp),
         archived=bool(archived),
         avatar_url=f"/api/avatars/{contact_rowid}" if avatar_mime else None,
+        push_name=None if (grp or dn) else push,
         last_message_ts=last_ts,
         last_message=LastMessageOut(
             text=(last[0] or "")[:120] if last[0] is not None else None,
@@ -152,16 +165,22 @@ def get_chat(conn: DBConnection, chat_id: int) -> ChatDetail | None:
     if row is None:
         return None
     base = _chat_out(conn, row)
+    push_col = "ct.push_name" if has_contact_column(conn, "push_name") else "NULL"
     parts = conn.execute(
-        "SELECT p.jid, ct.display_name, ct.phone, p.color_idx FROM participant p "
-        "LEFT JOIN contact ct ON ct.jid = p.jid WHERE p.chat_id = ? ORDER BY p.jid",
+        _sql(
+            "SELECT p.jid, ct.display_name, ct.phone, p.color_idx,",
+            push_col,
+            "FROM participant p LEFT JOIN contact ct ON ct.jid = p.jid WHERE p.chat_id = ? ORDER BY p.jid",
+        ),
         (chat_id,),
     ).fetchall()
     return ChatDetail(
         **base.model_dump(),
         participants=[
-            ParticipantOut(jid=j, name=person_name(d, p, j) or j, color_idx=c)
-            for j, d, p, c in parts
+            ParticipantOut(
+                jid=j, name=person_name(d, p, j) or j, color_idx=c, push_name=None if d else pn
+            )
+            for j, d, p, c, pn in parts
         ],
     )
 
@@ -183,6 +202,20 @@ _MSG_SQL = (
 )
 
 
+_MSG_HEAD, _MSG_TAIL = _MSG_SQL.split("FROM message m ", 1)
+
+
+def _msg_sql(conn: DBConnection) -> str:
+    """The message SELECT; push-name columns exist only in archives made after they were introduced."""
+    push = has_contact_column(conn, "push_name")
+    return _sql(
+        _MSG_HEAD.rstrip() + ",",
+        "sc.push_name, tc.push_name" if push else "NULL, NULL",
+        "FROM message m",
+        _MSG_TAIL,
+    )
+
+
 def _safe_name(rel: str | None) -> str | None:
     if not rel:
         return None
@@ -193,7 +226,7 @@ def _safe_name(rel: str | None) -> str | None:
 def _msg_out(r: tuple[Any, ...]) -> MessageOut:
     (mid, cid, sender, from_me, ts, mtype, status, text, skind, starget, quoted_id,
      mime, size, dur, w, h, stored, has_media, rel_path, qtext, qsender, qtype,
-     sdn, sph, color, tdn, tph, qdn, qph) = r  # fmt: skip
+     sdn, sph, color, tdn, tph, qdn, qph, spn, tpn) = r  # fmt: skip
     media = None
     if has_media is not None:
         media = MediaOut(
@@ -210,7 +243,9 @@ def _msg_out(r: tuple[Any, ...]) -> MessageOut:
     return MessageOut(
         id=mid, chat_id=cid, from_me=bool(from_me), ts=ts, type=mtype, status=status, text=text,
         sender_id=sender, sender_name=person_name(sdn, sph, sender) if not from_me else None,
+        sender_push_name=spn if (not from_me and not sdn) else None,
         color_idx=color, system_kind=skind, system_target_name=person_name(tdn, tph, starget),
+        system_target_push_name=None if tdn else tpn,
         media=media, quoted=quoted,
     )  # fmt: skip
 
@@ -240,30 +275,15 @@ def list_messages(
 ) -> MessagesPage:
     if sum(x is not None for x in (before, after, around)) > 1:
         raise BadQueryError("use only one of before/after/around")
-    older = (
-        _MSG_SQL
-        + "WHERE m.chat_id = ? AND "
-        + VISIBLE_MESSAGE_SQL
-        + " AND (m.ts < ? OR (m.ts = ? AND m.id < ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?"
+    base = _msg_sql(conn)
+    where = _sql("WHERE m.chat_id = ? AND", VISIBLE_MESSAGE_SQL)
+    order_desc = "ORDER BY m.ts DESC, m.id DESC LIMIT ?"
+    older = _sql(base, where, "AND (m.ts < ? OR (m.ts = ? AND m.id < ?))", order_desc)
+    older_incl = _sql(base, where, "AND (m.ts < ? OR (m.ts = ? AND m.id <= ?))", order_desc)
+    newer = _sql(
+        base, where, "AND (m.ts > ? OR (m.ts = ? AND m.id > ?)) ORDER BY m.ts ASC, m.id ASC LIMIT ?"
     )
-    older_incl = (
-        _MSG_SQL
-        + "WHERE m.chat_id = ? AND "
-        + VISIBLE_MESSAGE_SQL
-        + " AND (m.ts < ? OR (m.ts = ? AND m.id <= ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?"
-    )
-    newer = (
-        _MSG_SQL
-        + "WHERE m.chat_id = ? AND "
-        + VISIBLE_MESSAGE_SQL
-        + " AND (m.ts > ? OR (m.ts = ? AND m.id > ?)) ORDER BY m.ts ASC, m.id ASC LIMIT ?"
-    )
-    latest = (
-        _MSG_SQL
-        + "WHERE m.chat_id = ? AND "
-        + VISIBLE_MESSAGE_SQL
-        + " ORDER BY m.ts DESC, m.id DESC LIMIT ?"
-    )
+    latest = _sql(base, where, order_desc)
 
     if around is not None:
         t = conn.execute(

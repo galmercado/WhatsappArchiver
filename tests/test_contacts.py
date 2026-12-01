@@ -438,3 +438,53 @@ def test_lid_participants_resolve_to_their_phone_number(tmp_path: Path) -> None:
     Normalizer(open_source_ro(paths["msgstore_plain"]), db).run()
     assert db.execute("SELECT sender_jid FROM message WHERE id=40").fetchone() == (gen.CAROL,)
     assert db.execute("SELECT count(*) FROM contact WHERE jid LIKE '%@lid'").fetchone() == (0,)
+
+
+def test_apply_push_names_is_idempotent_and_ignores_unknown_people(arch) -> None:  # type: ignore[no-untyped-def]
+    db, _ = arch
+    names = {gen.CAROL: "carol-wa", "nobody@s.whatsapp.net": "Ghost"}
+    assert C.apply_push_names(db, names) == 1
+    assert C.apply_push_names(db, names) == 0
+    assert q(db, "SELECT push_name FROM contact WHERE jid=?", gen.CAROL) == [("carol-wa",)]
+
+
+def test_enrich_adds_the_push_name_column_to_old_archives(arch) -> None:  # type: ignore[no-untyped-def]
+    db, vault = arch
+    db.execute("ALTER TABLE contact DROP COLUMN push_name")
+    C.enrich_archive(db, vault, C.PhonebookIndex([]))
+    assert q(db, "SELECT count(*) FROM contact WHERE push_name IS NOT NULL")[0][0] >= 0
+
+
+def test_push_names_command_reads_them_from_the_phone_backups(
+    tmp_path: Path, device_fs: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from waarchive.ingest import enrich_cli
+
+    res, _, _ = _run(tmp_path, device_fs, {"phonebook": None}, use_phonebook=False)
+    runner = FakeADBRunner(fs=device_fs)
+    monkeypatch.setattr(enrich_cli, "SubprocessADBRunner", lambda _p=None: runner)
+    monkeypatch.setenv(enrich_cli.PASSPHRASE_ENV, PASSPHRASE)
+    ui = ScriptedUI(secrets=[gen.ROOT_KEY_HEX])
+    assert enrich_cli.main(["--archive", str(res.archive.parent), "--push-names"], ui=ui) == 0
+    text = "\n".join(ui.said)
+    assert "Sources: wa_contacts.wa_name" in text and "Done: " in text
+    assert not any("/Media" in " ".join(a) for a in runner.log if "pull" in a)
+
+
+def test_push_names_command_failures_are_friendly(
+    tmp_path: Path, device_fs: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from waarchive.ingest import enrich_cli
+
+    res, _, _ = _run(tmp_path, device_fs, {"phonebook": None}, use_phonebook=False)
+    monkeypatch.setattr(
+        enrich_cli, "SubprocessADBRunner", lambda _p=None: FakeADBRunner(fs=device_fs)
+    )
+    monkeypatch.setenv(enrich_cli.PASSPHRASE_ENV, PASSPHRASE)
+    arch = str(res.archive.parent)
+    ui = ScriptedUI(secrets=["nonsense"])
+    assert enrich_cli.main(["--archive", arch, "--push-names"], ui=ui) == 3
+    assert any("not a valid key" in s for s in ui.said)
+    ui = ScriptedUI(secrets=["1" * 64])
+    assert enrich_cli.main(["--archive", arch, "--push-names"], ui=ui) == 3
+    assert any("Could not decrypt" in s for s in ui.said)

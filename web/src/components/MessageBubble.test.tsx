@@ -66,6 +66,17 @@ describe("group chats", () => {
     show(msg({ id: 2, sender_name: "Bob Example", color_idx: 3 }), { isGroup: true, prev: msg({ id: 1 }) });
     expect(screen.getAllByTestId("sender-name")).toHaveLength(1);
   });
+  it("shows the name an unsaved contact chose, next to their number", () => {
+    show(msg({ sender_name: "+1 555 0100 103", sender_push_name: "Dana" }), { isGroup: true });
+    expect(screen.getByTestId("sender-name")).toHaveTextContent("+1 555 0100 103 ~Dana");
+    expect(screen.getByTestId("sender-push-name")).toHaveTextContent("~Dana");
+  });
+  it("shows a push name in system notices and survives hostile markup", () => {
+    show(msg({ type: "system", system_kind: "added", system_target_name: "+1 555", system_target_push_name: "<b>x</b>", sender_name: "Alice", text: null }));
+    expect(screen.getByText("Alice added +1 555 ~<b>x</b>")).toBeInTheDocument();
+    show(msg({ id: 3, type: "system", system_kind: "removed", system_target_name: null, system_target_push_name: "Dana", sender_name: null, text: null }));
+    expect(screen.getByText("~Dana was removed")).toBeInTheDocument();
+  });
   it("never labels your own messages or 1:1 chats", () => {
     show(msg({ from_me: true }), { isGroup: true });
     show(msg({ id: 9 }), { isGroup: false });

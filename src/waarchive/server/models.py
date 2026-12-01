@@ -58,9 +58,11 @@ class MessageOut(BaseModel):
     text: str | None
     sender_id: str | None
     sender_name: str | None
+    sender_push_name: str | None = None
     color_idx: int | None
     system_kind: str | None
     system_target_name: str | None
+    system_target_push_name: str | None = None
     media: MediaOut | None
     quoted: QuotedOut | None
 
@@ -89,6 +91,9 @@ class ChatOut(BaseModel):
     is_group: bool
     archived: bool
     avatar_url: str | None
+    push_name: str | None = (
+        None  # self-chosen name, only when you have no saved name for this person
+    )
     last_message_ts: int | None
     last_message: LastMessageOut | None
 
@@ -102,6 +107,7 @@ class ParticipantOut(BaseModel):
     jid: str
     name: str
     color_idx: int
+    push_name: str | None = None
 
 
 class ChatDetail(ChatOut):

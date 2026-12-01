@@ -24,8 +24,8 @@ const LIST_COMPONENTS = { Header: () => <div className="h-3" />, Footer: () => <
 
 function subtitleFor(chat: ChatDetail | null): string {
   if (!chat) return "";
-  if (!chat.is_group) return chat.subtitle ?? "";
-  const names = chat.participants.map((p) => p.name);
+  if (!chat.is_group) return [chat.push_name ? `~${chat.push_name}` : null, chat.subtitle].filter(Boolean).join(" · ");
+  const names = chat.participants.map((p) => (p.push_name ? `${p.name} ~${p.push_name}` : p.name));
   return names.length ? [...names, "You"].join(", ") : "";
 }
 

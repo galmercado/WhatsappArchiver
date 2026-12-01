@@ -5,7 +5,7 @@ export const NOW = Date.UTC(2026, 10, 27, 15, 0, 0); // 2026-11-27 15:00 UTC (TZ
 export function msg(over: Partial<Message> = {}): Message {
   return {
     id: 1, chat_id: 1, from_me: false, ts: NOW - 3_600_000, type: "text", status: null, text: "hello",
-    sender_id: "15550100101@s.whatsapp.net", sender_name: "Alice Example", color_idx: 0,
+    sender_id: "15550100101@s.whatsapp.net", sender_name: "Alice Example", sender_push_name: null, system_target_push_name: null, color_idx: 0,
     system_kind: null, system_target_name: null, media: null, quoted: null, ...over,
   };
 }
@@ -13,7 +13,7 @@ export function msg(over: Partial<Message> = {}): Message {
 export function chat(over: Partial<Chat> = {}): Chat {
   return {
     id: 1, jid: "15550100101@s.whatsapp.net", title: "Alice Example", subtitle: "+1 555 0100 101",
-    is_group: false, archived: false, avatar_url: null, last_message_ts: NOW - 3_600_000,
+    is_group: false, archived: false, avatar_url: null, push_name: null, last_message_ts: NOW - 3_600_000,
     last_message: { text: "see you", type: "text", from_me: false, ts: NOW - 3_600_000 }, ...over,
   };
 }
