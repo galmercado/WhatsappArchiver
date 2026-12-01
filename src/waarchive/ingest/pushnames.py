@@ -212,3 +212,31 @@ def lookup_number(src: sqlite3.Connection, digits: str) -> list[str]:
     if not any(line.startswith("  name for") for line in out):
         out.append("  no name stored for any of these ids")
     return out
+
+
+def find_text(conn: sqlite3.Connection, label: str, needle: str) -> list[str]:
+    """Where does this text appear? `label:table.column=rows` for every column holding it (text or binary); no values shown."""
+    out: list[str] = []
+    raw = needle.encode("utf-8")
+    if len(raw) < 3:
+        return out
+    for table in _tables(conn):
+        if not _IDENT.fullmatch(table):
+            continue
+        for col in _cols(conn, table):
+            if not _IDENT.fullmatch(col):
+                continue
+            sql = (
+                "SELECT COUNT(*) FROM "
+                + _ident(table)
+                + " WHERE instr(CAST("
+                + _ident(col)
+                + " AS BLOB), ?) > 0"
+            )  # nosec B608
+            try:
+                n = conn.execute(sql, (raw,)).fetchone()[0]
+            except sqlite3.Error:
+                continue
+            if n:
+                out.append(f"  {label}:{table}.{col}={n}")
+    return out

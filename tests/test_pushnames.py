@@ -113,3 +113,12 @@ def test_lookup_number_follows_the_lid_link_and_rejects_short_input() -> None:
     assert "999@lid" in text and "display_name='Eve'" in text
     assert "no name stored" in "\n".join(P.lookup_number(src, "972500000099"))
     assert "country code" in P.lookup_number(src, "12")[0]
+
+
+def test_find_text_reports_columns_for_text_and_binary_without_values() -> None:
+    src = _mem()
+    src.executescript("CREATE TABLE t(a TEXT, b BLOB); CREATE TABLE u(c TEXT);")
+    src.execute("INSERT INTO t VALUES ('hello Dana', NULL)")
+    src.execute("INSERT INTO t VALUES (NULL, ?)", (b"\x00\x01Dana\x02",))
+    assert P.find_text(src, "x", "Dana") == ["  x:t.a=1", "  x:t.b=1"]
+    assert P.find_text(src, "x", "ab") == [] and P.find_text(src, "x", "nope") == []

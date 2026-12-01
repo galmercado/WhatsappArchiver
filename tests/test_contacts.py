@@ -498,3 +498,23 @@ def test_explain_mismatch_describes_both_sides_without_numbers(arch) -> None:  #
     text = "\n".join(lines)
     assert "Names found: 1" in text and "ddd@lid" in text and "999" not in text
     assert "names whose id is in the archive: 0" in text
+
+
+def test_push_names_command_clears_placeholders_when_the_backup_has_no_real_names(
+    tmp_path: Path, device_fs: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from waarchive.ingest import enrich_cli
+
+    res, _, _ = _run(tmp_path, device_fs, {"phonebook": None}, use_phonebook=False)
+    monkeypatch.setattr(
+        enrich_cli,
+        "find_push_names",
+        lambda *_a: __import__("waarchive.ingest.pushnames", fromlist=["x"]).PushNames(),
+    )
+    monkeypatch.setattr(
+        enrich_cli, "SubprocessADBRunner", lambda _p=None: FakeADBRunner(fs=device_fs)
+    )
+    monkeypatch.setenv(enrich_cli.PASSPHRASE_ENV, PASSPHRASE)
+    ui = ScriptedUI(secrets=[gen.ROOT_KEY_HEX])
+    assert enrich_cli.main(["--archive", str(res.archive.parent), "--push-names"], ui=ui) == 3
+    assert any("Cleared any placeholder" in s for s in ui.said)

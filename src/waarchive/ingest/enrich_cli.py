@@ -32,6 +32,7 @@ from .pushnames import (
     describe_candidates,
     describe_id_tables,
     find_push_names,
+    find_text,
     load_jid_map,
     lookup_number,
 )
@@ -74,18 +75,23 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NUMBER",
         help="with --push-names: also trace one phone number (with country code) through the backup",
     )
+    p.add_argument(
+        "--find",
+        metavar="TEXT",
+        help="with --push-names: report where this text (a name or number you know) appears in the backup",
+    )
     p.add_argument("--package", default="com.whatsapp")
     p.add_argument("--verbose", action="store_true")
     return p
 
 
-def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], list[str]]:
-    """Copy and decrypt the small backups, then look for push names. Returns (names, notes)."""
+def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], list[str], bool]:
+    """Copy and decrypt the small backups, then look for push names. Returns (names, notes, searched)."""
     raw = ui.ask_secret("64-digit end-to-end encrypted backup key (input hidden): ")
     try:
         keys = [parse_hex_key(raw.decode("utf-8", "replace"))]
     except DecryptError as exc:
-        return {}, [f"That is not a valid key: {exc}"]
+        return {}, [f"That is not a valid key: {exc}"], False
     finally:
         zeroize(raw)
     notes: list[str] = []
@@ -110,9 +116,14 @@ def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], 
                     kind = "wa" if f.name.startswith("pulled_wa") else "msgstore"
                     conns[kind] = open_source_ro(out)
                 if "msgstore" not in conns:
-                    return {}, [*notes, "The message backup could not be read."]
+                    return {}, [*notes, "The message backup could not be read."], False
                 src, wa = conns["msgstore"], conns.get("wa")
                 found = find_push_names(src, wa, load_jid_map(src))
+                if args.find:
+                    notes.append(f"Where '{args.find}' appears in the backup (table.column=rows):")
+                    hits = find_text(src, "msgstore", args.find)
+                    hits += find_text(wa, "wa", args.find) if wa is not None else []
+                    notes += hits or ["  nowhere"]
                 if args.lookup:
                     notes.append(f"Trace of {args.lookup}:")
                     notes += lookup_number(src, args.lookup)
@@ -131,7 +142,7 @@ def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], 
                     ]
                     if wa is not None:
                         notes += describe_candidates(wa, "wa") or ["  (none in the contacts file)"]
-                return found.names, notes
+                return found.names, notes, True
             finally:
                 for c in conns.values():
                     c.close()
@@ -152,10 +163,15 @@ def _diagnose_photos(args: argparse.Namespace, ui: UI) -> int:
 
 
 def _store_push_names(args: argparse.Namespace, ui: UI, db: DBConnection) -> int:
-    names, notes = _read_push_names(args, ui)
+    names, notes, searched = _read_push_names(args, ui)
     for line in notes:
         ui.say(line)
     if not names:
+        if searched:
+            apply_push_names(
+                db, {}
+            )  # nothing real in the backup: clear any placeholders stored earlier
+            ui.say("Cleared any placeholder names stored earlier.")
         return 3
     n = apply_push_names(db, names)
     ui.say(f"Done: {n} contacts now show the name they chose for themselves.")
