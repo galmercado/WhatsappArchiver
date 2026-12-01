@@ -85,3 +85,11 @@ def test_load_jid_map_without_jid_table_and_describe_candidates() -> None:
 def test_ident_refuses_odd_names() -> None:
     with pytest.raises(ValueError, match="identifier"):
         P._ident('a"b')
+
+
+def test_describe_id_tables_lists_shapes_not_values() -> None:
+    src = _mem()
+    src.executescript(
+        "CREATE TABLE jid_map(lid_row_id INTEGER, jid_row_id INTEGER); INSERT INTO jid_map VALUES (1,2);CREATE TABLE other(a);"
+    )
+    assert P.describe_id_tables(src) == ["  jid_map(lid_row_id, jid_row_id) rows=1"]

@@ -28,7 +28,7 @@ from .crypt import DecryptError, decrypt_backup, parse_hex_key
 from .device import ADBClient, DeviceError
 from .diagnose import _pull_backups
 from .normalize import open_source_ro
-from .pushnames import describe_candidates, find_push_names, load_jid_map
+from .pushnames import describe_candidates, describe_id_tables, find_push_names, load_jid_map
 from .ui import UI, TerminalUI
 
 
@@ -102,6 +102,8 @@ def _read_push_names(args: argparse.Namespace, ui: UI) -> tuple[dict[str, str], 
                     return {}, [*notes, "The message backup could not be read."]
                 src, wa = conns["msgstore"], conns.get("wa")
                 found = find_push_names(src, wa, load_jid_map(src))
+                notes.append("Tables that can link anonymous ids to phone numbers:")
+                notes += describe_id_tables(src) or ["  (none)"]
                 if found.names:
                     notes.append(
                         "Sources: " + ", ".join(f"{k} ({v})" for k, v in found.sources.items())

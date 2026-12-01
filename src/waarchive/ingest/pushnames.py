@@ -157,3 +157,18 @@ def describe_candidates(conn: sqlite3.Connection, label: str) -> list[str]:
                 if n:
                     out.append(f"{label}:{table}.{col}={n}")
     return out
+
+
+def describe_id_tables(conn: sqlite3.Connection) -> list[str]:
+    """Tables that might map anonymous `@lid` ids to phone numbers: name, columns, row count (no values)."""
+    out: list[str] = []
+    for table in _tables(conn):
+        if _IDENT.fullmatch(table) and re.search(
+            r"lid|jid_map|alias|identity", table, re.IGNORECASE
+        ):
+            try:
+                n = conn.execute("SELECT COUNT(*) FROM " + _ident(table)).fetchone()[0]  # noqa: S608  # nosec B608
+            except sqlite3.Error:
+                continue
+            out.append(f"  {table}({', '.join(_cols(conn, table))}) rows={n}")
+    return out
