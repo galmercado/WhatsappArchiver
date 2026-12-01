@@ -356,6 +356,28 @@ def apply_push_names(db: DBConnection, names: dict[str, str]) -> int:
     return updated
 
 
+def _shape(jid: str) -> str:
+    """A JID with its digits masked, e.g. `ddddddddddd@s.whatsapp.net`: enough to compare formats, no numbers."""
+    return re.sub(r"\d", "d", jid)[:40]
+
+
+def explain_mismatch(db: DBConnection, names: dict[str, str]) -> list[str]:
+    """Why names did not land on archive contacts: how both sides are shaped (digits masked)."""
+    from collections import Counter  # noqa: PLC0415
+
+    have = {r[0] for r in db.execute("SELECT jid FROM contact WHERE is_group = 0").fetchall()}
+    suffix = Counter(j.rsplit("@", 1)[-1] for j in names)
+    mine = Counter(j.rsplit("@", 1)[-1] for j in have)
+    shapes = Counter(_shape(j) for j in list(names)[:2000]).most_common(3)
+    theirs = Counter(_shape(j) for j in have).most_common(3)
+    return [
+        f"Names found: {len(names)} by id type {dict(suffix)}; archive contacts: {len(have)} by id type {dict(mine)}.",
+        f"  name id shapes: {shapes}",
+        f"  archive id shapes: {theirs}",
+        f"  names whose id is in the archive: {sum(j in have for j in names)}",
+    ]
+
+
 def enrich_archive(
     db: DBConnection,
     vault: MediaVault | None,

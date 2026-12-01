@@ -488,3 +488,11 @@ def test_push_names_command_failures_are_friendly(
     ui = ScriptedUI(secrets=["1" * 64])
     assert enrich_cli.main(["--archive", arch, "--push-names"], ui=ui) == 3
     assert any("Could not decrypt" in s for s in ui.said)
+
+
+def test_explain_mismatch_describes_both_sides_without_numbers(arch) -> None:  # type: ignore[no-untyped-def]
+    db, _ = arch
+    lines = C.explain_mismatch(db, {"999@lid": "Eve"})
+    text = "\n".join(lines)
+    assert "Names found: 1" in text and "ddd@lid" in text and "999" not in text
+    assert "names whose id is in the archive: 0" in text

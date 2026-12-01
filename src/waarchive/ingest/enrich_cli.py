@@ -17,7 +17,13 @@ from ..secure_fs import secure_tempdir, zeroize
 from .adb import ADBError, SubprocessADBRunner
 from .archive import DBConnection, SQLCipherProvider, WrongKeyError
 from .cli import PASSPHRASE_ENV
-from .contacts import apply_push_names, collect_phonebook, diagnose_photos, enrich_archive
+from .contacts import (
+    apply_push_names,
+    collect_phonebook,
+    diagnose_photos,
+    enrich_archive,
+    explain_mismatch,
+)
 from .crypt import DecryptError, decrypt_backup, parse_hex_key
 from .device import ADBClient, DeviceError
 from .diagnose import _pull_backups
@@ -137,6 +143,9 @@ def _store_push_names(args: argparse.Namespace, ui: UI, db: DBConnection) -> int
         return 3
     n = apply_push_names(db, names)
     ui.say(f"Done: {n} contacts now show the name they chose for themselves.")
+    if n == 0:
+        for line in explain_mismatch(db, names):
+            ui.say(line)
     return 0
 
 
