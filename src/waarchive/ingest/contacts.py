@@ -345,6 +345,9 @@ def apply_push_names(db: DBConnection, names: dict[str, str]) -> int:
     cols = {r[1] for r in db.execute("PRAGMA table_info(contact)").fetchall()}
     if "push_name" not in cols:
         db.execute("ALTER TABLE contact ADD COLUMN push_name TEXT")
+    db.execute(
+        "UPDATE contact SET push_name = NULL"
+    )  # the new list replaces any earlier (possibly junk) one
     for jid, name in names.items():
         db.execute(
             "UPDATE contact SET push_name = ? WHERE jid = ? AND is_group = 0 AND push_name IS NOT ?",

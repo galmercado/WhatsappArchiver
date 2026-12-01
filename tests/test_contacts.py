@@ -446,6 +446,8 @@ def test_apply_push_names_is_idempotent_and_ignores_unknown_people(arch) -> None
     assert C.apply_push_names(db, names) == 1
     assert C.apply_push_names(db, names) == 1  # idempotent: the same total
     assert q(db, "SELECT push_name FROM contact WHERE jid=?", gen.CAROL) == [("carol-wa",)]
+    assert C.apply_push_names(db, {gen.ALICE: "Al"}) == 1  # a new list replaces the old one
+    assert q(db, "SELECT push_name FROM contact WHERE jid=?", gen.CAROL) == [(None,)]
 
 
 def test_enrich_adds_the_push_name_column_to_old_archives(arch) -> None:  # type: ignore[no-untyped-def]

@@ -16,6 +16,8 @@ from waarchive.ingest import pushnames as P
         (None, None),
         ("NULL", None),
         ("+1 555 010", None),
+        ("+972" + chr(0x2219) * 7 + "60", None),
+        ("Dan x", "Dan x"),
         ("x" * 200, None),
     ],
 )

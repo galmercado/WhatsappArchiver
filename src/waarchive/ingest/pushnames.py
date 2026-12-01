@@ -19,6 +19,8 @@ DISPLAY_NAME_TABLES = re.compile(r"lid|push|profile|notify|username", re.IGNOREC
 MAX_NAME = 128
 _BIDI_AND_MARKS = (0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
 _CONTROL = re.compile("[\x00-\x1f\x7f" + "".join(chr(c) for c in _BIDI_AND_MARKS) + "]")
+# WhatsApp stores a masked number ("+972∙∙∙∙∙∙∙60") when the person set no name; that is not a name
+_MASKS = "".join(chr(c) for c in (0x2219, 0x2022, 0x00B7, 0x25CF, 0x2024)) + "*.x"
 _IDENT = re.compile(r"[A-Za-z0-9_]+")
 
 
@@ -42,9 +44,9 @@ def clean_push_name(value: object) -> str | None:
         not text
         or text.upper() == "NULL"
         or len(text) > MAX_NAME
-        or re.fullmatch(r"[+\d\s()\-]+", text)
+        or re.fullmatch(r"[+\d\s()\-" + _MASKS + "]+", text)
     ):
-        return None  # empty, absurd, or just a phone number
+        return None  # empty, absurd, or just a (possibly masked) phone number
     return text
 
 
