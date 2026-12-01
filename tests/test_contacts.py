@@ -444,7 +444,7 @@ def test_apply_push_names_is_idempotent_and_ignores_unknown_people(arch) -> None
     db, _ = arch
     names = {gen.CAROL: "carol-wa", "nobody@s.whatsapp.net": "Ghost"}
     assert C.apply_push_names(db, names) == 1
-    assert C.apply_push_names(db, names) == 0
+    assert C.apply_push_names(db, names) == 1  # idempotent: the same total
     assert q(db, "SELECT push_name FROM contact WHERE jid=?", gen.CAROL) == [("carol-wa",)]
 
 

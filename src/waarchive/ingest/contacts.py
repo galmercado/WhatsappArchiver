@@ -341,19 +341,18 @@ def diagnose_photos(
 
 # ------------------------------------------------------------------------- enrich the archive
 def apply_push_names(db: DBConnection, names: dict[str, str]) -> int:
-    """Store self-chosen names for contacts already in the archive; returns how many contacts were updated."""
+    """Store self-chosen names for contacts already in the archive; returns how many contacts now have one."""
     cols = {r[1] for r in db.execute("PRAGMA table_info(contact)").fetchall()}
     if "push_name" not in cols:
         db.execute("ALTER TABLE contact ADD COLUMN push_name TEXT")
-    updated = 0
     for jid, name in names.items():
-        cur = db.execute(
+        db.execute(
             "UPDATE contact SET push_name = ? WHERE jid = ? AND is_group = 0 AND push_name IS NOT ?",
             (name, jid, name),
         )
-        updated += max(cur.rowcount, 0)
     db.commit()
-    return updated
+    row = db.execute("SELECT COUNT(*) FROM contact WHERE push_name IS NOT NULL").fetchone()
+    return int(row[0])
 
 
 def _shape(jid: str) -> str:
