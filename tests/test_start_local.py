@@ -78,6 +78,45 @@ def test_settings_are_loopback_only(tmp_path: Path) -> None:
     )
 
 
+def test_remote_settings_use_https_secure_cookies_and_stay_bound_to_this_computer(
+    tmp_path: Path,
+) -> None:
+    s = start_local.build_settings(
+        tmp_path, tmp_path, 8123, "$argon2id$x", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+        "https://my-pc.tail1234.ts.net/",
+    )  # fmt: skip
+    assert s.env == "prod" and s.cookie_secure and s.trust_proxy and s.host == "127.0.0.1"
+    assert s.origin == "https://my-pc.tail1234.ts.net" and s.allowed_hosts == [
+        "my-pc.tail1234.ts.net"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("url", "ok"),
+    [
+        ("https://my-pc.tail1234.ts.net", True),
+        ("https://my-pc.tail1234.ts.net/", True),
+        ("http://my-pc.tail1234.ts.net", False),
+        ("https://localhost", False),
+        ("https://100.64.0.1", False),
+        ("https://my-pc.tail1234.ts.net/x", False),
+        ("https://my-pc.tail1234.ts.net/?a=1", False),
+        ("https://intranet", False),
+    ],
+)
+def test_remote_url_must_be_a_private_https_host_name(url: str, ok: bool) -> None:
+    assert start_local.valid_remote_url(url) is ok
+
+
+def test_bad_remote_url_is_refused_before_anything_starts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    demo = tmp_path / "d"
+    start_local.make_demo(demo)
+    assert start_local.main(["--archive", str(demo), "--remote-url", "http://x.ts.net"]) == 2
+    assert "--remote-url must be" in capsys.readouterr().out
+
+
 def test_demo_archive_is_built_and_reused(tmp_path: Path) -> None:
     dest = tmp_path / "demo"
     pw = start_local.make_demo(dest)
@@ -293,3 +332,26 @@ def test_declined_or_failed_install_stops_with_instructions(
 
 def test_every_runtime_dependency_the_launcher_checks_is_importable_here() -> None:
     assert start_local.missing_modules() == []
+
+
+def test_remote_mode_serves_the_app_only_for_its_own_host_name(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from waarchive.server.app import create_app
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<title>spa</title>")
+    demo = tmp_path / "d"
+    start_local.make_demo(demo)
+    url = "https://my-pc.tail1234.ts.net"
+    app = create_app(
+        start_local.build_settings(
+            demo, dist, 8123, "$argon2id$x", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", url
+        )
+    )
+    with TestClient(app, base_url=url) as ok:
+        r = ok.get("/")
+        assert r.status_code == 200 and "max-age" in r.headers["strict-transport-security"]
+    with TestClient(app, base_url="https://evil.example.com") as bad:
+        assert bad.get("/").status_code == 400  # wrong Host header is refused

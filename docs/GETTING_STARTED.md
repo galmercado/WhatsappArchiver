@@ -223,6 +223,38 @@ python start_local.py
 Sign in (login password + 6-digit code) → unlock with your **vault passphrase** → enjoy.
 Use **⋮ → Lock vault** when done, then **Ctrl+C**.
 
+## Step 8. Read your archive on your phone, away from home
+
+The viewer installs on your phone like an app. Your chats stay on your computer: the phone only shows them while it is connected, and nothing is stored on the phone except the app's own code.
+
+**One-time setup (about 10 minutes)**
+
+1. Install **Tailscale** (free) on this computer and on your phone, and sign in with the same account on both. It makes a private network that only your own devices can join; nothing is opened to the internet.
+2. In the Tailscale admin page (login.tailscale.com) open **DNS**, switch on **MagicDNS** and **HTTPS Certificates**. Note your computer's address, like `my-pc.tail1234.ts.net`.
+3. On the computer, give that address a private HTTPS front (HTTPS is required to install the app):
+
+```bash
+tailscale serve --bg 8000
+```
+
+`tailscale serve status` shows the address it is serving.
+
+**Every time you want to read from your phone**
+
+```bash
+python start_local.py --remote-url https://my-pc.tail1234.ts.net
+```
+
+Leave that window open (the computer must stay on and awake). On the phone, with Tailscale switched on, open the same address in Chrome, sign in, and unlock the archive with your vault passphrase.
+
+**Install it:** in Chrome tap the menu, then **Install app** (or **Add to Home screen**). It opens full screen with its own icon. If the computer is off or Tailscale is not connected, you see a "Can't reach your archive" page instead of an error.
+
+Good to know:
+
+* Press `Ctrl+C` on the computer to stop; this also locks the archive.
+* You sign in with the same password and authenticator code as on the computer. The vault passphrase is still needed every time.
+* Do not use a public Wi-Fi hotspot's "forward a port" feature or any tunnel to expose this; Tailscale is the private way. For a permanent always-on setup, see `docs/DEPLOYMENT.md` (section 3).
+
 ## Everyday use
 
 * Start: open a terminal in the folder → run the **Activate** line (Step 3) → `python start_local.py`.

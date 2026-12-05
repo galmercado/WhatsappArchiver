@@ -85,3 +85,34 @@ test.describe("mobile layout", () => {
     expect((await panel.boundingBox())?.width).toBeGreaterThanOrEqual(389); // search takes over the screen on phones
   });
 });
+
+test.describe("installable app", () => {
+  test("manifest is valid and the service worker never stores private data", async ({ page }) => {
+    await page.goto("/");
+    const manifest = await (await page.request.get("/manifest.webmanifest")).json();
+    expect(manifest).toMatchObject({ display: "standalone", start_url: "/", scope: "/" });
+    expect(manifest.icons.map((i: { sizes: string }) => i.sizes)).toEqual(expect.arrayContaining(["192x192", "512x512"]));
+    for (const i of manifest.icons) expect((await page.request.get(i.src)).status()).toBe(200);
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
+
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await openChat(page, 1); // loads chats, messages, avatars, media through the network
+    const cached = await page.evaluate(async () => {
+      const urls: string[] = [];
+      for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(new URL(r.url).pathname);
+      return urls;
+    });
+    expect(cached).toContain("/offline.html");
+    expect(cached.every((u) => u === "/offline.html" || u.startsWith("/assets/"))).toBe(true);
+  });
+
+  test("shows a friendly page when the server is unreachable", async ({ page, context }) => {
+    await page.goto("/");
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await page.reload(); // now controlled by the worker
+    await context.setOffline(true);
+    await page.goto("/").catch(() => undefined);
+    await expect(page.getByRole("heading", { name: "Can’t reach your archive" })).toBeVisible();
+    await context.setOffline(false);
+  });
+});

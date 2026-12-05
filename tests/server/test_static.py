@@ -66,3 +66,23 @@ def test_api_prefixes_never_fall_back_to_html(web: Env) -> None:
 def test_spa_is_public_but_data_is_not(web: Env) -> None:
     assert web.client.get("/").status_code == 200
     assert web.client.get("/api/chats").status_code == 401
+
+
+def test_pwa_files_are_served_public_with_the_right_types_and_no_store(web: Env) -> None:
+    root = web.settings.static_dir
+    assert root is not None
+    (root / "manifest.webmanifest").write_text('{"name":"x"}')
+    (root / "sw.js").write_text("self.addEventListener('fetch',()=>{})")
+    (root / "offline.html").write_text("<!doctype html><title>off</title>")
+    expect = {
+        "/manifest.webmanifest": "application/manifest+json",
+        "/sw.js": "text/javascript",
+        "/offline.html": "text/html",
+    }
+    for path, mime in expect.items():
+        r = web.client.get(path)  # no login needed: nothing private is in these files
+        assert r.status_code == 200 and r.headers["content-type"].startswith(mime), path
+        assert (
+            r.headers["cache-control"] == "no-store"
+            and "default-src 'self'" in r.headers["content-security-policy"]
+        )

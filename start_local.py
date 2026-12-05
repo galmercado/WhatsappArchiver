@@ -196,9 +196,15 @@ def ensure_web(root: Path, run: Callable[..., object] = subprocess.run) -> Path:
     return dist
 
 
-def build_settings(archive: Path, dist: Path, port: int, password_hash: str, totp_secret: str):  # type: ignore[no-untyped-def]
+def build_settings(archive: Path, dist: Path, port: int, password_hash: str, totp_secret: str, remote_url: str | None = None):  # type: ignore[no-untyped-def]
     from waarchive.server.settings import Settings  # noqa: PLC0415
 
+    if remote_url:  # reached through Tailscale (HTTPS terminated by `tailscale serve`); still bound to this computer only
+        return Settings(
+            env="prod", archive_dir=archive, auth_mode="password_totp", base_url=remote_url.rstrip("/"),
+            host="127.0.0.1", port=port, password_hash=password_hash, totp_secret=totp_secret, static_dir=dist,
+            cookie_secure=True, trust_proxy=True,
+        )  # fmt: skip
     return Settings(
         env="dev", archive_dir=archive, auth_mode="password_totp", base_url=f"http://localhost:{port}",
         host="127.0.0.1", port=port, password_hash=password_hash, totp_secret=totp_secret, static_dir=dist,
@@ -217,6 +223,22 @@ def make_demo(dest: Path) -> str:
         built = make_archive(Path(tmp))
         shutil.copytree(built, dest)
     return PASSPHRASE
+
+
+def valid_remote_url(url: str) -> bool:
+    """https only, a real host name (not localhost / an IP), no path."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    u = urlsplit(url)
+    host = u.hostname or ""
+    return (
+        u.scheme == "https"
+        and u.path in ("", "/")
+        and not u.query
+        and "." in host
+        and host not in ("localhost", "127.0.0.1")
+        and not host.replace(".", "").isdigit()
+    )
 
 
 def port_free(port: int) -> bool:
@@ -238,6 +260,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument(
+        "--remote-url",
+        metavar="https://NAME.TAILNET.ts.net",
+        help="read your archive from your phone away from home: the private https address that "
+        "`tailscale serve` gives this computer (see Step 8 of the tutorial)",
+    )
+    ap.add_argument(
         "--reset-login",
         action="store_true",
         help="forgot the login password or lost the authenticator code: set up a new login",
@@ -251,6 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     if not (archive / "archive.db").is_file() or not (archive / "archive.kdf.json").is_file():
         print(
             f"No archive found in '{archive}'.\nCreate one with extract_and_ingest.py (see the tutorial), or try: python start_local.py --demo"
+        )
+        return 2
+    if args.remote_url and not valid_remote_url(args.remote_url):
+        print(
+            "--remote-url must be the https address Tailscale gave you, like https://my-pc.tail1234.ts.net "
+            "(no path, not localhost)."
         )
         return 2
     if not port_free(args.port):
@@ -272,11 +306,21 @@ def main(argv: list[str] | None = None) -> int:
     from waarchive.server.app import create_app  # noqa: PLC0415
 
     configure_logging(False)
-    settings = build_settings(archive.resolve(), dist, args.port, password_hash, totp_secret)
-    url = settings.base_url
-    print(
-        f"\nOpen {url} in your browser (it only works on this computer). Press Ctrl+C here to stop."
+    settings = build_settings(
+        archive.resolve(), dist, args.port, password_hash, totp_secret, args.remote_url
     )
+    url = settings.base_url
+    if args.remote_url:
+        print(
+            f"\nReady for your phone at {url}\n"
+            f"Make sure Tailscale forwards to this program: tailscale serve --bg {args.port}\n"
+            "Keep this window open while you read; press Ctrl+C to stop (this also locks the archive)."
+        )
+        args.no_browser = True
+    else:
+        print(
+            f"\nOpen {url} in your browser (it only works on this computer). Press Ctrl+C here to stop."
+        )
     if vault_pass:
         print(f"DEMO vault passphrase (fake data): {vault_pass}")
     if not args.no_browser:

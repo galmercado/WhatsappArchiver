@@ -114,6 +114,10 @@ button { font: inherit; color: inherit; }
 
 /* ---------- app frame: green band + floating window on very wide screens ---------- */
 .app-frame { position: fixed; inset: 0; display: flex; background: var(--app-bg); overflow: hidden; }
+/* installed on a phone: keep clear of notches and the gesture bar */
+@media (max-width: 1440px) {
+  .app-frame { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}
 @media (min-width: 1441px) {
   body { background: var(--app-outer); }
   body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 127px; background: var(--app-band); }
